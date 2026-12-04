@@ -6,6 +6,11 @@ footpaths, a river, lakes, waterfalls and floating islands.
 
 You can **walk** it, **swim** its lakes, or **summon a sword and fly** (御剑飞行).
 
+**▶ [Play it in your browser](https://sanny333.github.io/zhangjiajie-world/)** — nothing to install.
+
+[![Deploy to Pages](https://github.com/Sanny333/zhangjiajie-world/actions/workflows/pages.yml/badge.svg)](https://github.com/Sanny333/zhangjiajie-world/actions/workflows/pages.yml)
+[![Tests](https://github.com/Sanny333/zhangjiajie-world/actions/workflows/test.yml/badge.svg)](https://github.com/Sanny333/zhangjiajie-world/actions/workflows/test.yml)
+
 ![a path through the forest](docs/screens/trail.png)
 *A footpath through the valley. Every tree is grown branch by branch.*
 
