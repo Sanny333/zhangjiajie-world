@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# Starts the dev server with a Node new enough to run Vite.
+#
+# The system Node on this machine is v14, which Vite cannot use, so a private
+# Node 22 was installed under ~/.local/opt/node22. This picks it up when the
+# node on PATH is too old, and otherwise stays out of the way.
+set -euo pipefail
+cd "$(dirname "$0")"
+
+needs_newer_node() {
+  command -v node >/dev/null 2>&1 || return 0
+  local major
+  major="$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)"
+  [ "$major" -lt 18 ]
+}
+
+if needs_newer_node; then
+  if [ -x "$HOME/.local/opt/node22/bin/node" ]; then
+    export PATH="$HOME/.local/opt/node22/bin:$PATH"
+  else
+    echo "Node 18+ is required and none was found." >&2
+    echo "Install one, or re-run the setup that created ~/.local/opt/node22." >&2
+    exit 1
+  fi
+fi
+
+echo "node $(node --version)"
+exec npx vite "$@"

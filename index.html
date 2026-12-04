@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>武陵仙境 · Wuling Dreamscape</title>
+<style>
+  :root {
+    --ink: #10161c;
+    --paper: #f3f0e9;
+    --jade: #7fd4c1;
+    --gold: #e0c489;
+    --mist: rgba(238, 244, 246, 0.82);
+    --panel: rgba(12, 20, 26, 0.42);
+    --serif: "Songti SC", "STSong", "SimSun", "Noto Serif CJK SC", Georgia, serif;
+    --sans: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC",
+            -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  }
+
+  * { box-sizing: border-box; }
+
+  html, body {
+    margin: 0; padding: 0; height: 100%; overflow: hidden;
+    background: #0b1116; color: var(--paper);
+    font-family: var(--sans);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  #scene { display: block; width: 100vw; height: 100vh; }
+
+  #ui { position: fixed; inset: 0; pointer-events: none; z-index: 10; }
+  #ui.hidden { opacity: 0; }
+
+  .panel {
+    background: var(--panel);
+    backdrop-filter: blur(9px) saturate(1.1);
+    -webkit-backdrop-filter: blur(9px) saturate(1.1);
+    border: 1px solid rgba(255,255,255,0.1);
+    border-radius: 10px;
+    padding: 10px 14px;
+    box-shadow: 0 6px 28px rgba(0,0,0,0.22);
+  }
+
+  /* ---------- title watermark ---------- */
+  #title {
+    position: absolute; top: 24px; left: 28px;
+    transition: opacity 1.6s ease;
+  }
+  #title .cn {
+    font-family: var(--serif);
+    font-size: 30px; letter-spacing: 0.22em;
+    color: var(--mist);
+    text-shadow: 0 2px 18px rgba(0,0,0,0.5);
+    margin: 0;
+  }
+  #title .en {
+    margin: 4px 0 0 2px;
+    font-size: 10.5px; letter-spacing: 0.34em; text-transform: uppercase;
+    color: rgba(230,240,240,0.56);
+  }
+  #title.faded { opacity: 0.32; }
+
+  /* ---------- status readout ---------- */
+  #status {
+    position: absolute; top: 22px; right: 24px;
+    min-width: 186px;
+    font-variant-numeric: tabular-nums;
+  }
+  #mode {
+    display: flex; align-items: center; gap: 8px;
+    font-family: var(--serif); font-size: 18px; letter-spacing: 0.16em;
+    color: var(--mist); margin-bottom: 9px;
+  }
+  #mode .dot {
+    width: 7px; height: 7px; border-radius: 50%;
+    background: var(--jade); box-shadow: 0 0 10px var(--jade);
+    transition: background .4s, box-shadow .4s;
+  }
+  #mode.flying .dot { background: var(--gold); box-shadow: 0 0 14px var(--gold); }
+  #mode.swimming .dot { background: #7fd0ff; box-shadow: 0 0 14px #7fd0ff; }
+  #mode .en { font-family: var(--sans); font-size: 9.5px; letter-spacing: .22em;
+              color: rgba(230,240,240,0.5); margin-left: auto; }
+
+  .row {
+    display: flex; justify-content: space-between; align-items: baseline;
+    font-size: 11px; letter-spacing: .08em; padding: 2.5px 0;
+    color: rgba(226,238,240,0.62);
+  }
+  .row b { font-weight: 500; font-size: 12.5px; color: var(--paper); letter-spacing: .04em; }
+
+  /* ---------- controls hint ---------- */
+  #hint {
+    position: absolute; bottom: 24px; left: 28px;
+    font-size: 11.5px; line-height: 1.95; letter-spacing: .05em;
+    color: rgba(226,238,240,0.72);
+    transition: opacity .5s ease;
+  }
+  #hint kbd {
+    display: inline-block; min-width: 20px; text-align: center;
+    padding: 1.5px 6px; margin-right: 3px;
+    font-family: var(--sans); font-size: 10.5px; font-weight: 600;
+    color: #eef6f6;
+    background: rgba(255,255,255,0.12);
+    border: 1px solid rgba(255,255,255,0.18);
+    border-bottom-width: 2px;
+    border-radius: 4px;
+  }
+  #hint .sep { color: rgba(255,255,255,0.22); margin: 0 5px; }
+  #hint .label { color: rgba(226,238,240,0.52); }
+  #hint.collapsed .extra { display: none; }
+
+  /* ---------- compass ---------- */
+  #compass {
+    position: absolute; top: 26px; left: 50%; transform: translateX(-50%);
+    width: 260px; height: 26px; overflow: hidden;
+    -webkit-mask-image: linear-gradient(90deg, transparent, #000 18%, #000 82%, transparent);
+    mask-image: linear-gradient(90deg, transparent, #000 18%, #000 82%, transparent);
+  }
+  #compass-strip {
+    position: absolute; top: 0; left: 0; height: 100%;
+    display: flex; align-items: center;
+    font-family: var(--serif); font-size: 13px; letter-spacing: .1em;
+    color: rgba(238,246,246,0.66); white-space: nowrap;
+  }
+  #compass-strip span { display: inline-block; text-align: center; }
+  #compass-needle {
+    position: absolute; top: 0; left: 50%; width: 1px; height: 100%;
+    background: linear-gradient(180deg, transparent, var(--jade), transparent);
+  }
+
+  /* ---------- toast ---------- */
+  #toast {
+    position: absolute; bottom: 92px; left: 50%; transform: translateX(-50%);
+    font-family: var(--serif); font-size: 15px; letter-spacing: .2em;
+    color: var(--mist); opacity: 0; transition: opacity .5s ease;
+    text-shadow: 0 2px 16px rgba(0,0,0,0.6);
+    white-space: nowrap;
+  }
+  #toast.show { opacity: 1; }
+
+  /* ---------- help ---------- */
+  #help {
+    position: absolute; top: 50%; left: 50%; transform: translate(-50%,-50%);
+    width: min(520px, 86vw); display: none; pointer-events: auto;
+  }
+  #help.open { display: block; }
+  #help h2 { font-family: var(--serif); font-size: 19px; letter-spacing: .18em;
+             margin: 2px 0 14px; color: var(--mist); font-weight: 400; }
+  #help table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  #help td { padding: 5px 0; color: rgba(226,238,240,0.74); }
+  #help td:first-child { width: 150px; color: var(--paper); }
+  #help .foot { margin-top: 14px; font-size: 11px; color: rgba(226,238,240,0.45);
+                line-height: 1.7; }
+
+  /* ---------- debug ---------- */
+  #debug {
+    position: absolute; bottom: 24px; right: 24px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 10.5px; line-height: 1.7; color: rgba(226,238,240,0.6);
+    display: none; text-align: right;
+  }
+  #debug.open { display: block; }
+
+  /* ---------- under the water ---------- */
+  #underwater {
+    position: absolute; inset: 0; opacity: 0;
+    background:
+      radial-gradient(ellipse at 50% 42%, rgba(70,160,170,0.18) 0%,
+                      rgba(22,86,100,0.42) 48%, rgba(9,48,60,0.72) 100%);
+    transition: opacity .18s linear;
+    mix-blend-mode: normal;
+  }
+  #underwater::after {
+    content: ''; position: absolute; inset: 0;
+    background: linear-gradient(180deg, rgba(180,235,240,0.10) 0%, rgba(4,34,44,0.0) 38%);
+  }
+
+  /* ---------- boundary vignette ---------- */
+  #edge {
+    position: absolute; inset: 0; opacity: 0;
+    background: radial-gradient(ellipse at center, transparent 42%, rgba(220,210,180,0.5) 100%);
+    transition: opacity .4s ease;
+  }
+
+  /* ---------- loading / start ---------- */
+  #loader {
+    position: fixed; inset: 0; z-index: 50;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 26px;
+    background:
+      radial-gradient(ellipse at 50% 34%, #2b3e4d 0%, #16212b 45%, #0a1014 100%);
+    transition: opacity 1.1s ease, visibility 1.1s;
+  }
+  #loader.done { opacity: 0; visibility: hidden; pointer-events: none; }
+
+  #loader .mark {
+    font-family: var(--serif);
+    font-size: clamp(38px, 8vw, 70px);
+    letter-spacing: 0.3em; margin-right: -0.3em;
+    color: #eef4f3;
+    text-shadow: 0 4px 40px rgba(130,200,210,0.3);
+  }
+  #loader .sub {
+    font-size: 11px; letter-spacing: .46em; text-transform: uppercase;
+    color: rgba(220,236,238,0.5); margin-right: -0.46em;
+  }
+  #loader .poem {
+    font-family: var(--serif); font-size: 13px; line-height: 2.3;
+    letter-spacing: .26em; color: rgba(210,230,232,0.4);
+    text-align: center; margin-right: -0.26em;
+  }
+
+  #bar { width: min(300px, 62vw); height: 2px; background: rgba(255,255,255,0.1);
+         border-radius: 2px; overflow: hidden; }
+  #bar i { display: block; height: 100%; width: 0%;
+           background: linear-gradient(90deg, var(--jade), var(--gold));
+           transition: width .25s ease; }
+  #phase { font-size: 11px; letter-spacing: .2em; color: rgba(220,236,238,0.46);
+           min-height: 16px; }
+
+  #enter {
+    pointer-events: auto; display: none;
+    padding: 13px 44px; border-radius: 40px;
+    font-family: var(--serif); font-size: 16px; letter-spacing: .34em;
+    margin-right: -0.34em;
+    color: #0e1a1c; background: linear-gradient(135deg, #b8e6da, #e4d1a2);
+    border: none; cursor: pointer;
+    box-shadow: 0 8px 34px rgba(140,220,210,0.3);
+    transition: transform .22s ease, box-shadow .22s ease;
+  }
+  #enter:hover { transform: translateY(-2px); box-shadow: 0 12px 40px rgba(140,220,210,0.42); }
+  #enter.ready { display: block; }
+
+  #fail {
+    display: none; max-width: 520px; padding: 0 24px; text-align: center;
+    font-size: 13px; line-height: 1.9; color: #f0c6c6;
+  }
+  #fail.show { display: block; }
+  #fail code { font-family: ui-monospace, Menlo, monospace; font-size: 11.5px;
+               color: #ffd9d9; word-break: break-word; }
+</style>
+</head>
+<body>
+  <canvas id="scene"></canvas>
+
+  <div id="ui">
+    <div id="edge"></div>
+    <div id="underwater"></div>
+
+    <div id="title">
+      <p class="cn">武陵仙境</p>
+      <p class="en">Zhangjiajie · Wuling Dreamscape</p>
+    </div>
+
+    <div id="compass">
+      <div id="compass-strip"></div>
+      <div id="compass-needle"></div>
+    </div>
+
+    <div id="status" class="panel">
+      <div id="mode"><span class="dot"></span><span id="mode-cn">步行</span><span class="en" id="mode-en">ON FOOT</span></div>
+      <div class="row"><span>海拔 ALT</span><b id="v-alt">0 m</b></div>
+      <div class="row"><span>速度 SPD</span><b id="v-spd">0.0 m/s</b></div>
+      <div class="row"><span>方位 POS</span><b id="v-pos">0, 0</b></div>
+    </div>
+
+    <div id="hint">
+      <div><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> <span class="label">移动 Move</span>
+        <span class="sep">|</span> <kbd>Shift</kbd> <span class="label">疾行 Sprint</span></div>
+      <div><kbd>F</kbd> <span class="label">御剑飞行 Summon the sword</span>
+        <span class="sep">|</span> <kbd>Space</kbd> <span class="label">跳跃 / 上升 Jump / Ascend</span></div>
+      <div class="extra"><kbd>C</kbd> <span class="label">下降 Descend</span>
+        <span class="sep">|</span> <kbd>Mouse</kbd> <span class="label">视角 Look</span>
+        <span class="sep">|</span> <kbd>H</kbd> <span class="label">帮助 Help</span></div>
+    </div>
+
+    <div id="toast"></div>
+
+    <div id="help" class="panel">
+      <h2>操作说明 · Controls</h2>
+      <table>
+        <tr><td><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd></td><td>移动 — Move (relative to the camera)</td></tr>
+        <tr><td><kbd>Shift</kbd></td><td>疾行 / 加速 — Sprint on foot, boost in flight</td></tr>
+        <tr><td><kbd>Space</kbd></td><td>跳跃 / 上升 — Jump on foot, climb in flight</td></tr>
+        <tr><td><kbd>C</kbd></td><td>下降 — Descend while flying, or dive while swimming</td></tr>
+        <tr><td><kbd>Space</kbd> <span class="label"></span></td><td>上浮 — Rise toward the surface while swimming</td></tr>
+        <tr><td><kbd>F</kbd></td><td>御剑 — Summon or dismiss the flying sword</td></tr>
+        <tr><td><kbd>Mouse</kbd></td><td>视角 — Look around (click the view to capture the cursor)</td></tr>
+        <tr><td><kbd>Wheel</kbd></td><td>远近 — Camera distance</td></tr>
+        <tr><td><kbd>P</kbd></td><td>摄影模式 — Photo mode, hides the interface</td></tr>
+        <tr><td><kbd>M</kbd></td><td>静音 — Mute</td></tr>
+        <tr><td><kbd>R</kbd></td><td>归位 — Return to the valley floor</td></tr>
+        <tr><td><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd></td><td>画质 — Quality: low / medium / high</td></tr>
+        <tr><td><kbd>H</kbd> <kbd>Esc</kbd></td><td>关闭 — Close this panel</td></tr>
+      </table>
+      <p class="foot">
+        While flying you travel where you look — pitch the camera up to climb, down to dive.
+        Fall far enough and the blade will catch you on its own.
+        <br/>Walk into a lake and you will swim. Under the surface you swim where you look;
+        hold <kbd>C</kbd> to dive and <kbd>Space</kbd> to come back up.
+      </p>
+    </div>
+
+    <div id="debug"></div>
+  </div>
+
+  <div id="loader">
+    <div class="mark">武陵仙境</div>
+    <div class="sub">Wuling Dreamscape</div>
+    <div class="poem">千峰万壑起云海<br/>一剑长风入青冥</div>
+    <div id="bar"><i></i></div>
+    <div id="phase">正在开辟天地 · preparing</div>
+    <button id="enter">入 境</button>
+    <div id="fail"></div>
+  </div>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
