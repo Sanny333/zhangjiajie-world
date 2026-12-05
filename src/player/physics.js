@@ -8,6 +8,21 @@
 
 import { islandVAt } from '../world/worldgen.js';
 
+/**
+ * The dash: a short, committed lunge along the look direction.
+ *
+ * It is a movement ability here and nothing more — no hit detection yet.
+ * The drive window is deliberately shorter than the animation so the body
+ * has time to settle out of the lunge before control returns.
+ */
+export const DASH = {
+  duration: 0.42,     // whole move, including the recovery
+  driveTime: 0.26,    // how long thrust is actually applied
+  speed: 86,          // m/s in the air: about 22 m of travel
+  groundSpeed: 30,    // a shorter lunge on foot
+  cooldown: 6.0,      // long enough that spending it is a real decision
+};
+
 export const PLAYER = {
   radius: 0.42,
   height: 1.8,

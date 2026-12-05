@@ -1,0 +1,150 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Character viewer</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #20262e; overflow: hidden; }
+  canvas { display: block; }
+  #label {
+    position: fixed; left: 10px; top: 8px; font: 12px ui-monospace, monospace;
+    color: #cfe0ec; background: #0008; padding: 4px 8px; border-radius: 4px;
+  }
+</style>
+<div id="label"></div>
+<script type="module">
+/**
+ * A dev harness for the player character: renders the rig on its own against
+ * a neutral background so a pose can be inspected without flying to it.
+ *
+ * Query parameters:
+ *   pose   ground | swim | flight | fall     (default ground)
+ *   speed  metres per second for the gait     (default 0)
+ *   t      freeze the animation clock here    (default: run live)
+ *   dash   0..1 progress through a dash
+ *   view   front | side | back | three        (default three)
+ *   zoom   camera distance in metres          (default 3.2)
+ */
+import * as THREE from 'three';
+import { Character } from '/src/player/character.js';
+import { Sword } from '/src/player/sword.js';
+
+const q = new URLSearchParams(location.search);
+const pose = q.get('pose') || 'ground';
+const speed = parseFloat(q.get('speed') || '0');
+const frozen = q.has('t') ? parseFloat(q.get('t')) : null;
+const dashT = parseFloat(q.get('dash') || '0');
+const view = q.get('view') || 'three';
+const zoom = parseFloat(q.get('zoom') || '3.2');
+// Pin the gait cycle so a screenshot catches the same instant every time.
+const phase = q.has('phase') ? parseFloat(q.get('phase')) : null;
+const swimU = q.has('swimu') ? parseFloat(q.get('swimu')) : null;
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(innerWidth, innerHeight);
+renderer.setPixelRatio(Math.min(2, devicePixelRatio));
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x20262e);
+
+// The same light rig as the world, so materials read the way they will there.
+const sun = new THREE.DirectionalLight(0xfff0d2, 2.65);
+sun.position.set(-0.6, 1.0, 0.75).multiplyScalar(50);
+scene.add(sun);
+const hemi = new THREE.HemisphereLight(0xb6d4ea, 0x5f5944, 1.05);
+scene.add(hemi);
+const fill = new THREE.DirectionalLight(0x9fc4e8, 0.6);
+fill.position.set(0.8, 0.4, -0.9).multiplyScalar(50);
+scene.add(fill);
+scene.add(new THREE.AmbientLight(0xd4e2ea, 0.5));
+
+// A ground disc for scale and contact reference.
+const floor = new THREE.Mesh(
+  new THREE.CircleGeometry(3, 48),
+  new THREE.MeshStandardMaterial({ color: 0x3c4a44, roughness: 0.95 })
+);
+floor.rotation.x = -Math.PI / 2;
+scene.add(floor);
+
+const character = new Character();
+scene.add(character.root);
+
+const sword = new Sword();
+sword.root.scale.setScalar(0.78);
+scene.add(sword.root);
+
+const camera = new THREE.PerspectiveCamera(38, innerWidth / innerHeight, 0.05, 100);
+const angles = { front: Math.PI, side: Math.PI / 2, back: 0, three: Math.PI * 0.78 };
+const a = angles[view] ?? angles.three;
+camera.position.set(Math.sin(a) * zoom, 1.25, Math.cos(a) * zoom);
+camera.lookAt(0, 0.95, 0);
+
+const v = new THREE.Vector3();
+const euler = new THREE.Euler();
+let clock = 0;
+
+function frame(ms) {
+  const now = ms / 1000;
+  const dt = Math.min(0.05, now - clock || 0.016);
+  clock = now;
+  const t = frozen ?? now;
+
+  const swimming = pose === 'swim';
+  const flying = pose === 'flight';
+  const grounded = pose === 'ground';
+
+  // The controller lays the body out prone in the water; mirror that here.
+  if (swimming) {
+    euler.set(1.3, 0, 0, 'YXZ');
+    character.root.quaternion.setFromEuler(euler);
+    character.root.position.set(0, 0.5 * Math.sin(1.3) + 0.5, -0.85 * Math.sin(1.3));
+  } else {
+    character.root.quaternion.identity();
+    character.root.position.set(0, 0, 0);
+  }
+
+  if (phase !== null) character.walkPhase = phase;
+  if (swimU !== null) character.swimPhase = swimU;
+
+  character.update({
+    dt: frozen === null ? dt : 0,
+    time: t,
+    speed,
+    grounded,
+    flying,
+    swimming,
+    flySpeed: flying ? speed : 0,
+    bank: 0,
+    pitch: 0,
+    dashT,
+    dashWeight: dashT > 0 ? 1 : 0,
+  });
+
+  // Park the sword at the character's back, as the controller does.
+  character.root.updateMatrixWorld();
+  v.set(-0.52, 1.06, -0.42).applyMatrix4(character.root.matrixWorld);
+  sword.root.position.copy(v);
+  euler.set(-0.72, 0.55, 0, 'YXZ');
+  sword.root.quaternion.copy(character.root.quaternion).multiply(
+    new THREE.Quaternion().setFromEuler(euler)
+  );
+  sword.update(t, flying ? 1 : 0.1, flying ? speed : 0);
+
+  renderer.render(scene, camera);
+  window.__VIEW_READY__ = true;
+  // Always keep rendering. A WebGL drawing buffer is discarded once it has
+  // been presented, so a single frozen frame screenshots as blank.
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+document.getElementById('label').textContent =
+  `${pose} speed=${speed} t=${frozen ?? 'live'} dash=${dashT} view=${view}`;
+
+addEventListener('resize', () => {
+  renderer.setSize(innerWidth, innerHeight);
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+});
+</script>

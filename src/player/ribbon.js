@@ -15,6 +15,9 @@ export class Ribbon {
     waveFreq = 5.2,
     waveSpeed = 3.4,
     twistFreq = 3.0,
+    taper = 0.55,
+    twist = 0.85,
+    widthDir = null,
   } = {}) {
     this.segments = segments;
     this.length = length;
@@ -22,6 +25,17 @@ export class Ribbon {
     this.waveFreq = waveFreq;
     this.waveSpeed = waveSpeed;
     this.twistFreq = twistFreq;
+    this.taper = taper;
+    this.twist = twist;
+    /**
+     * Which way the strip's width runs, in the parent's local space.
+     *
+     * Without this the frame comes from crossing the flow with an arbitrary
+     * up vector, which is undefined when the cloth hangs straight down — so
+     * several panels around a hem each picked a different facing and together
+     * they read as a hoop rather than as separate panels.
+     */
+    this.widthDir = widthDir ? widthDir.clone().normalize() : null;
 
     const n = segments + 1;
     const positions = new Float32Array(n * 2 * 3);
@@ -57,13 +71,17 @@ export class Ribbon {
     geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 12);
 
     this.geometry = geo;
-    this.material = new THREE.MeshLambertMaterial({
+    // Standard rather than Lambert: silk needs a specular highlight to read
+    // as cloth, and Lambert has none at all.
+    this.material = new THREE.MeshStandardMaterial({
       vertexColors: true,
       side: THREE.DoubleSide,
       transparent: opacity < 1,
       opacity,
       fog: true,
-      emissive: new THREE.Color(color).multiplyScalar(0.12),
+      roughness: 0.46,
+      metalness: 0.0,
+      emissive: new THREE.Color(color).multiplyScalar(0.1),
     });
     this.mesh = new THREE.Mesh(geo, this.material);
     this.mesh.frustumCulled = false;
@@ -90,9 +108,18 @@ export class Ribbon {
     this._flow.copy(flow).normalize();
 
     // Orthonormal frame around the flow direction.
-    this._tmpUp.set(0, 1, 0);
-    if (Math.abs(this._flow.dot(this._tmpUp)) > 0.97) this._tmpUp.set(1, 0, 0);
-    this._right.crossVectors(this._flow, this._tmpUp).normalize();
+    if (this.widthDir) {
+      // Project the requested width direction onto the plane across the flow.
+      this._right
+        .copy(this.widthDir)
+        .addScaledVector(this._flow, -this.widthDir.dot(this._flow));
+      if (this._right.lengthSq() < 1e-6) this._right.set(1, 0, 0);
+      this._right.normalize();
+    } else {
+      this._tmpUp.set(0, 1, 0);
+      if (Math.abs(this._flow.dot(this._tmpUp)) > 0.97) this._tmpUp.set(1, 0, 0);
+      this._right.crossVectors(this._flow, this._tmpUp).normalize();
+    }
     this._up.crossVectors(this._right, this._flow).normalize();
 
     const pos = this.geometry.attributes.position.array;
@@ -111,12 +138,12 @@ export class Ribbon {
         .addScaledVector(this._up, wave2);
 
       // Twist the strip so it catches the light like real silk.
-      const twist = Math.sin(u * this.twistFreq - t * 2.3) * 0.85;
+      const twist = Math.sin(u * this.twistFreq - t * 2.3) * this.twist;
       this._w
         .copy(this._right)
         .multiplyScalar(Math.cos(twist))
         .addScaledVector(this._up, Math.sin(twist))
-        .multiplyScalar(this.width * 0.5 * (1 - u * 0.55));
+        .multiplyScalar(this.width * 0.5 * (1 - u * this.taper));
 
       const i0 = i * 2 * 3;
       pos[i0] = this._p.x - this._w.x;

@@ -11,6 +11,7 @@ import { Character } from './character.js';
 import { Sword, SwordTrail, SummonBurst } from './sword.js';
 import {
   PLAYER,
+  DASH,
   SWIM,
   probeHeight,
   stepGround,
@@ -52,6 +53,11 @@ export class PlayerController {
     this.contactCount = 0;
     this.speedOnContact = 0;
 
+    /** Dash: -1 when idle, otherwise seconds elapsed into the move. */
+    this.dashTimer = -1;
+    this.dashCooldown = 0;
+    this.dashDir = new THREE.Vector3(0, 0, -1);
+
     /** 0 on land, 1 fully prone in the water. Drives the swimming pose. */
     this.swimLean = 0;
     /** Metres of water over the character's head; 0 at the surface. */
@@ -87,6 +93,10 @@ export class PlayerController {
     this.landFx = new SummonBurst();
     this.landFx.material.color.set(0xffe2b0);
     scene.add(this.landFx.mesh);
+
+    this.dashFx = new SummonBurst();
+    this.dashFx.material.color.set(0x9fe8ff);
+    scene.add(this.dashFx.mesh);
 
     // Scratch objects.
     this._fwd = new THREE.Vector3();
@@ -192,6 +202,14 @@ export class PlayerController {
 
     if (input.toggleFly) this.toggleFlight();
 
+    // --- dash ------------------------------------------------------
+    if (this.dashCooldown > 0) this.dashCooldown = Math.max(0, this.dashCooldown - dt);
+    if (this.dashTimer >= 0) {
+      this.dashTimer += dt;
+      if (this.dashTimer >= DASH.duration) this.dashTimer = -1;
+    }
+    if (input.dash) this.dash();
+
     const prevYaw = this.facing;
 
     if (this.mode === MODE.FLYING) this._updateFlight(dt, input);
@@ -253,7 +271,11 @@ export class PlayerController {
     const maxSpeed = input.boost ? PLAYER.runSpeed : PLAYER.walkSpeed;
     const accel = this.grounded ? PLAYER.groundAccel : PLAYER.airAccel;
 
-    if (moving) {
+    if (this.isDashing()) {
+      // A lunge on foot: horizontal only, so a dash never becomes a jump.
+      this.velocity.x = this.dashDir.x * DASH.groundSpeed;
+      this.velocity.z = this.dashDir.z * DASH.groundSpeed;
+    } else if (moving) {
       accelerateTowards(this.velocity, want.x * maxSpeed, want.z * maxSpeed, accel, dt);
     } else if (this.grounded) {
       applyGroundFriction(this.velocity, PLAYER.groundFriction, dt);
@@ -315,25 +337,35 @@ export class PlayerController {
    * ---------------------------------------------------------------- */
 
   _updateFlight(dt, input) {
-    const maxSpeed = input.boost ? PLAYER.flyBoostSpeed : PLAYER.flySpeed;
+    // While the dash is driving, it owns the velocity outright: no thrust,
+    // no drag, and a speed ceiling of its own so the usual clamp cannot eat
+    // the lunge when you are not holding boost.
+    const driving = this.isDashing();
+    const maxSpeed = driving
+      ? DASH.speed
+      : input.boost ? PLAYER.flyBoostSpeed : PLAYER.flySpeed;
 
-    // Thrust follows the camera, pitch included: you go where you look.
-    const a = this._desired.set(0, 0, 0);
-    a.addScaledVector(this._fwd, input.forward);
-    a.addScaledVector(this._right, input.right);
-    if (a.lengthSq() > 1e-6) a.normalize();
+    if (driving) {
+      this.velocity.copy(this.dashDir).multiplyScalar(DASH.speed);
+    } else {
+      // Thrust follows the camera, pitch included: you go where you look.
+      const a = this._desired.set(0, 0, 0);
+      a.addScaledVector(this._fwd, input.forward);
+      a.addScaledVector(this._right, input.right);
+      if (a.lengthSq() > 1e-6) a.normalize();
 
-    const accel = PLAYER.flyAccel * (input.boost ? 1.7 : 1);
-    this.velocity.addScaledVector(a, accel * dt);
+      const accel = PLAYER.flyAccel * (input.boost ? 1.7 : 1);
+      this.velocity.addScaledVector(a, accel * dt);
 
-    // Dedicated vertical trim, independent of where the camera points.
-    const lift = (input.up ? 1 : 0) - (input.down ? 1 : 0);
-    if (lift !== 0) this.velocity.y += lift * PLAYER.flyLift * dt;
+      // Dedicated vertical trim, independent of where the camera points.
+      const lift = (input.up ? 1 : 0) - (input.down ? 1 : 0);
+      if (lift !== 0) this.velocity.y += lift * PLAYER.flyLift * dt;
 
-    // Gentle settling when you stop thrusting, so hovering feels deliberate.
-    const thrusting = a.lengthSq() > 1e-6 || lift !== 0;
-    applyDrag(this.velocity, thrusting ? PLAYER.flyDrag * 0.55 : PLAYER.flyDrag * 1.6, dt);
-    if (!thrusting) this.velocity.y -= 1.6 * dt;
+      // Gentle settling when you stop thrusting, so hovering feels deliberate.
+      const thrusting = a.lengthSq() > 1e-6 || lift !== 0;
+      applyDrag(this.velocity, thrusting ? PLAYER.flyDrag * 0.55 : PLAYER.flyDrag * 1.6, dt);
+      if (!thrusting) this.velocity.y -= 1.6 * dt;
+    }
 
     this.flySpeed = clampSpeed(this.velocity, maxSpeed);
 
@@ -428,6 +460,37 @@ export class PlayerController {
     if (r.depth < SWIM.exitDepth) this._leaveWater();
   }
 
+  /** True while the dash is still applying thrust (not during recovery). */
+  isDashing() {
+    return this.dashTimer >= 0 && this.dashTimer < DASH.driveTime;
+  }
+
+  /** Seconds until the dash is available again. */
+  dashReadyIn() {
+    return this.dashCooldown;
+  }
+
+  /**
+   * Throw a dash along the look direction.
+   *
+   * Returns false if it is on cooldown, already running, or the character is
+   * in the water, where the move has no footing to push against.
+   */
+  dash() {
+    if (this.dashCooldown > 0 || this.dashTimer >= 0) return false;
+    if (this.mode === MODE.SWIMMING) return false;
+
+    this.dashTimer = 0;
+    this.dashCooldown = DASH.cooldown;
+    this.dashDir.copy(this._fwd);
+    if (this.mode === MODE.GROUND) this.dashDir.y = 0;
+    if (this.dashDir.lengthSq() < 1e-8) this.dashDir.set(0, 0, -1);
+    this.dashDir.normalize();
+
+    this.dashFx.fire(this._v.copy(this.position).setY(this.position.y + 0.9));
+    return true;
+  }
+
   /** True when the body is deep enough in water to be swimming. */
   _shouldSwim() {
     const surface = this.world.waterLevelAt(this.position.x, this.position.z);
@@ -479,6 +542,8 @@ export class PlayerController {
       flySpeed: this.flySpeed,
       bank: this.bank,
       pitch: this.pitchLean,
+      dashT: this.dashTimer >= 0 ? this.dashTimer / DASH.duration : 0,
+      dashWeight: this.dashTimer >= 0 ? 1 : 0,
     });
 
     // --- sword pose: lerp between "at the back" and "underfoot" -----
@@ -526,6 +591,7 @@ export class PlayerController {
 
     this.burst.update(dt);
     this.landFx.update(dt);
+    this.dashFx.update(dt);
   }
 
   /* ---------------------------------------------------------------- *

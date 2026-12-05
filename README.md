@@ -32,6 +32,12 @@ You can **walk** it, **swim** its lakes, or **summon a sword and fly** (御剑�
 ![the sea of mist](docs/screens/mist.png)
 *The columns, from among them.*
 
+![the character](docs/screens/character.png)
+*Layered silk, a crossed collar, hanging sleeves and a fullered blade.*
+
+![sprinting](docs/screens/sprint-pose.png)
+*A sprint: stride lengthens with speed, and the knee folds through mid-swing.*
+
 Everything you see is generated at load time from a single seed. There are no
 model files, no textures on disk, and no network requests: the terrain, the
 forest, the paths, the water, the character, the sky and every texture are
@@ -81,6 +87,7 @@ npm run preview      # http://127.0.0.1:4173
 | `Space` | 跳跃 / 上升 — jump on foot, climb in flight, rise while swimming |
 | `C` | 下降 — descend while flying, dive while swimming |
 | **`F`** | **御剑 — summon or dismiss the flying sword** |
+| **`Q`** / right-click | **剑突 — dash: a short lunge along the look direction** |
 | `Wheel` | camera distance |
 | `H` | controls panel |
 | `P` | photo mode (hides the interface) |
@@ -95,6 +102,10 @@ dive. Fall far enough and the blade comes back on its own to catch you.
 Walk into a lake and you will swim. Under the surface you swim where you look;
 hold `C` to dive and `Space` to come back up. Press `F` in the water and the
 sword lifts you clear of it; fly into a lake and the water takes the blade back.
+
+The dash is a committed 22 m lunge on a six second cooldown. It is both the
+attack and the escape — there is no separate dodge — so spending it on one
+leaves you without the other.
 
 ---
 
@@ -330,13 +341,39 @@ near the player and sit still between hops.
 ### The character and the sword
 
 Both are built from primitives and animated procedurally — no skeletons, no
-clip data. The walk cycle advances by *distance travelled* rather than time, so
-the feet never skate. Swimming is a breaststroke whose cycle speeds up with how
-fast you are actually moving. Robes, sashes and the sword tassel are
-travelling-wave ribbons rebuilt each frame.
+clip data. The joint chain is hips → torso → head, with shoulder → elbow →
+wrist → hand and hip → knee → ankle → foot. The wrists and ankles matter more
+than they sound: without an ankle the foot is welded to the shin, so it can
+never plant, roll or toe off, and every gait reads as stilts.
+
+Robe geometry is split at the waist — the skirt hangs off the hips and the
+bodice off the torso — so the upper body can turn and lean independently of
+the legs. Six silk panels hang from the hem, two more from the sleeve cuffs,
+and all of them are travelling-wave ribbons rebuilt each frame.
+
+**Stride length grows with speed.** It used to be a constant 1.9 m, which at
+the 14.5 m/s sprint meant seven and a half leg cycles a second: the legs
+became a blur and the gait read as panic rather than speed. Knee flex is
+keyed to `cos(phase)` so the fold peaks at mid-swing and is gone by the time
+the thigh reaches forward — a runner reaches for the ground with a straight
+shin.
+
+The breaststroke is built from four named beats — tuck, spread, snap, glide —
+rather than one sine wave. Driving all three joints off the same wave meant the
+legs spread while folding and closed while extending, the exact reverse of a
+frog kick, so they never pushed against anything. The propulsion is the snap,
+and the glide after it is what makes the kick legible at all.
 
 Walking, swimming and flying share one position and one velocity; switching
-modes only changes which integrator runs and how the body is posed.
+modes only changes which integrator runs and how the body is posed. The dash
+blends over whatever pose is already running, so one move reads from flight,
+from a sprint or from a standstill without three versions of it.
+
+`tools/charview.html` renders the rig on its own against a neutral background,
+with the same light rig as the world. Query parameters pin the pose, the gait
+phase and the camera, so a given URL always produces the same frame:
+
+    /tools/charview.html?pose=ground&speed=14.5&view=side&phase=1.1
 
 ### The opening sweep
 
@@ -383,7 +420,7 @@ landscape unit-testable.
 
 ```bash
 npm run test:unit    # 78 tests, pure maths, a few seconds
-npm run test:e2e     # 58 tests driving the real game in a headless browser
+npm run test:e2e     # 63 tests driving the real game in a headless browser
 npm test             # unit + build + e2e
 ```
 

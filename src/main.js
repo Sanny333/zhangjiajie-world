@@ -718,6 +718,21 @@ function installTestHooks() {
       const e = new THREE.Euler().setFromQuaternion(r.quaternion, 'YXZ');
       return { pitch: e.x, yaw: e.y, roll: e.z, x: r.position.x, y: r.position.y, z: r.position.z };
     },
+    /** Dash state: progress, cooldown and the direction it committed to. */
+    dashInfo() {
+      const c = game.controller;
+      return {
+        active: c.dashTimer >= 0,
+        driving: c.isDashing(),
+        t: c.dashTimer,
+        cooldown: c.dashCooldown,
+        dir: { x: c.dashDir.x, y: c.dashDir.y, z: c.dashDir.z },
+      };
+    },
+    /** Fire a dash without a keypress, so tests can drive it directly. */
+    dash() {
+      return game.controller.dash();
+    },
     /** Water state at the player, for the automated checks. */
     obstacleInfo() {
       const f = game.world.obstacles;

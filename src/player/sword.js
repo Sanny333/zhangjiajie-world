@@ -10,59 +10,116 @@ import { Ribbon } from './ribbon.js';
 import { getTextures } from '../world/textures.js';
 
 const BLADE_LENGTH = 1.55;
+const HALF_WIDTH = 0.055;
+const HALF_THICK = 0.017;
+const ROWS = 20;
 
-/** Diamond-section blade pointing along +Z, tip at z = length. */
-function buildBladeGeometry(length = BLADE_LENGTH, halfWidth = 0.055, halfThick = 0.016) {
-  const rows = 12;
-  const ringCount = rows + 1;
+/** Full width most of the way, then a long elegant taper to the point. */
+function widthAt(t) {
+  const taper = t < 0.72 ? 1 - t * 0.14 : (1 - t) / 0.28;
+  return HALF_WIDTH * Math.max(0.0, taper) * (0.82 + 0.18 * Math.sin(t * Math.PI));
+}
+
+function thickAt(t) {
+  return HALF_THICK * Math.max(0.05, 1 - t * 0.75);
+}
+
+/**
+ * Blade pointing along +Z, tip at z = length.
+ *
+ * The section is an eight-point fullered diamond rather than a plain one: a
+ * pair of ridges either side of a shallow central groove. Two extra pairs of
+ * vertices per ring buy a blade that catches light in three distinct bands
+ * down its length instead of one flat facet.
+ */
+function buildBladeGeometry(length = BLADE_LENGTH) {
   const positions = [];
   const normals = [];
 
-  const widthAt = (t) => {
-    // Full width most of the way, then a long elegant taper to the point.
-    const taper = t < 0.72 ? 1 - t * 0.14 : (1 - t) / 0.28;
-    return halfWidth * Math.max(0.0, taper) * (0.82 + 0.18 * Math.sin(t * Math.PI));
-  };
-  const thickAt = (t) => halfThick * Math.max(0.05, 1 - t * 0.75);
+  // Section outline as (acrossFactor, upFactor) pairs, running from the left
+  // edge over the top to the right edge, then back under.
+  const section = [
+    [-1.0, 0.0], [-0.62, 0.92], [-0.26, 0.48], [0.0, 0.62],
+    [0.26, 0.48], [0.62, 0.92], [1.0, 0.0],
+    [0.62, -0.92], [0.26, -0.48], [0.0, -0.62], [-0.26, -0.48], [-0.62, -0.92],
+  ];
+  const ring = section.length;
 
-  for (let i = 0; i < ringCount; i++) {
-    const t = i / rows;
+  for (let i = 0; i <= ROWS; i++) {
+    const t = i / ROWS;
     const z = t * length;
     const w = widthAt(t);
     const th = thickAt(t);
-    // left, top-ridge, right, bottom-ridge
-    const ring = [
-      [-w, 0, z],
-      [0, th, z],
-      [w, 0, z],
-      [0, -th, z],
-    ];
-    for (const p of ring) positions.push(p[0], p[1], p[2]);
-    const nrm = [
-      [-1, 0.25, 0],
-      [0, 1, 0.1],
-      [1, 0.25, 0],
-      [0, -1, 0.1],
-    ];
-    for (const n of nrm) {
-      const l = Math.hypot(n[0], n[1], n[2]);
-      normals.push(n[0] / l, n[1] / l, n[2] / l);
+    for (const [ax, uy] of section) {
+      positions.push(ax * w, uy * th, z);
+    }
+    // Normals from the section outline: the average of the two adjacent edge
+    // normals, which keeps the fuller shaded as a groove rather than a crease.
+    for (let j = 0; j < ring; j++) {
+      const prev = section[(j - 1 + ring) % ring];
+      const next = section[(j + 1) % ring];
+      const cur = section[j];
+      let nx = 0, ny = 0;
+      for (const [a, b] of [[prev, cur], [cur, next]]) {
+        const ex = (b[0] - a[0]) * w;
+        const ey = (b[1] - a[1]) * th;
+        nx += ey;
+        ny += -ex;
+      }
+      const l = Math.hypot(nx, ny) || 1;
+      normals.push(nx / l, ny / l, 0.08);
     }
   }
 
   const indices = [];
-  for (let i = 0; i < rows; i++) {
-    for (let j = 0; j < 4; j++) {
-      const j2 = (j + 1) % 4;
-      const a = i * 4 + j;
-      const b = i * 4 + j2;
-      const c = (i + 1) * 4 + j;
-      const d = (i + 1) * 4 + j2;
+  for (let i = 0; i < ROWS; i++) {
+    for (let j = 0; j < ring; j++) {
+      const j2 = (j + 1) % ring;
+      const a = i * ring + j;
+      const b = i * ring + j2;
+      const c = (i + 1) * ring + j;
+      const d = (i + 1) * ring + j2;
       indices.push(a, c, d, a, d, b);
     }
   }
   // Cap the heel so the blade is closed.
-  indices.push(0, 2, 1, 0, 3, 2);
+  for (let j = 1; j < ring - 1; j++) indices.push(0, j + 1, j);
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+  geo.setIndex(indices);
+  geo.computeBoundingSphere();
+  return geo;
+}
+
+/**
+ * A narrow band of light laid into the fuller on each face. Built from the
+ * same taper functions as the blade so it follows the groove all the way to
+ * the point instead of poking through it.
+ */
+function buildInlayGeometry(length = BLADE_LENGTH) {
+  const positions = [];
+  const normals = [];
+  const indices = [];
+
+  for (const sign of [1, -1]) {
+    const base = positions.length / 3;
+    for (let i = 0; i <= ROWS; i++) {
+      const t = i / ROWS;
+      const z = 0.04 + t * (length * 0.9);
+      const tt = z / length;
+      const w = widthAt(tt) * 0.22;
+      const h = thickAt(tt) * 0.66 * sign;
+      positions.push(-w, h, z, w, h, z);
+      normals.push(0, sign, 0, 0, sign, 0);
+    }
+    for (let i = 0; i < ROWS; i++) {
+      const a = base + i * 2;
+      if (sign > 0) indices.push(a, a + 2, a + 3, a, a + 3, a + 1);
+      else indices.push(a, a + 3, a + 2, a, a + 1, a + 3);
+    }
+  }
 
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
@@ -77,11 +134,25 @@ export class Sword {
     this.root = new THREE.Group();
     this.root.name = 'sword';
 
-    this.bladeMat = new THREE.MeshLambertMaterial({
-      color: 0xd8ecf6,
+    // Standard rather than Lambert so the blade has an actual highlight.
+    // Metalness stays low: there is no environment map in this scene, and a
+    // fully metallic surface with nothing to reflect renders black.
+    this.bladeMat = new THREE.MeshStandardMaterial({
+      color: 0xdff1fa,
+      roughness: 0.16,
+      metalness: 0.45,
       emissive: new THREE.Color(0x3fa7c8),
       emissiveIntensity: 0.85,
       fog: true,
+    });
+    this.inlayMat = new THREE.MeshBasicMaterial({
+      color: 0x9fe8ff,
+      transparent: true,
+      opacity: 0.85,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      fog: false,
     });
     this.auraMat = new THREE.MeshBasicMaterial({
       color: 0x7fd8ff,
@@ -92,49 +163,114 @@ export class Sword {
       side: THREE.DoubleSide,
       fog: false,
     });
-    const goldMat = new THREE.MeshLambertMaterial({
-      color: 0xc8a96a,
+    const goldMat = new THREE.MeshStandardMaterial({
+      color: 0xd8b874,
+      roughness: 0.26,
+      metalness: 0.55,
       emissive: new THREE.Color(0x3a2d12),
-      emissiveIntensity: 0.5,
+      emissiveIntensity: 0.45,
       fog: true,
     });
-    const gripMat = new THREE.MeshLambertMaterial({ color: 0x27304a, fog: true });
+    const jadeMat = new THREE.MeshStandardMaterial({
+      color: 0x4f9e86,
+      roughness: 0.22,
+      metalness: 0.1,
+      emissive: new THREE.Color(0x12332b),
+      emissiveIntensity: 0.6,
+      fog: true,
+    });
+    const gripMat = new THREE.MeshStandardMaterial({
+      color: 0x27304a,
+      roughness: 0.78,
+      metalness: 0.0,
+      fog: true,
+    });
+    const cordMat = new THREE.MeshStandardMaterial({
+      color: 0x1b2438,
+      roughness: 0.9,
+      metalness: 0.0,
+      fog: true,
+    });
 
     const bladeGeo = buildBladeGeometry();
     this.blade = new THREE.Mesh(bladeGeo, this.bladeMat);
     this.blade.name = 'blade';
     this.root.add(this.blade);
 
+    this.inlay = new THREE.Mesh(buildInlayGeometry(), this.inlayMat);
+    this.inlay.renderOrder = 2;
+    this.root.add(this.inlay);
+
     this.aura = new THREE.Mesh(bladeGeo, this.auraMat);
     this.aura.scale.set(2.6, 3.4, 1.005);
     this.aura.renderOrder = 3;
     this.root.add(this.aura);
 
-    const guard = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.045, 0.05), goldMat);
-    guard.position.z = -0.025;
+    // --- hilt ---------------------------------------------------------
+    // A swept crescent guard cupping back toward the hand, rather than the
+    // slab of a box.
+    const guard = new THREE.Mesh(new THREE.TorusGeometry(0.088, 0.016, 8, 24, Math.PI), goldMat);
+    guard.rotation.x = Math.PI / 2;
+    guard.position.z = -0.012;
+    guard.scale.set(1, 1, 0.68);
     this.root.add(guard);
 
-    const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.023, 0.026, 0.26, 8), gripMat);
+    // Collar where the blade enters the guard.
+    const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.038, 0.05, 12), goldMat);
+    collar.rotation.x = Math.PI / 2;
+    collar.position.z = 0.012;
+    this.root.add(collar);
+
+    for (const side of [1, -1]) {
+      const quillon = new THREE.Mesh(new THREE.ConeGeometry(0.018, 0.05, 8), goldMat);
+      quillon.rotation.z = side * Math.PI * 0.5;
+      quillon.position.set(side * 0.108, 0, -0.012);
+      this.root.add(quillon);
+    }
+
+    const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.026, 0.26, 12), gripMat);
     grip.rotation.x = Math.PI / 2;
     grip.position.z = -0.18;
     this.root.add(grip);
 
-    const pommel = new THREE.Mesh(new THREE.SphereGeometry(0.034, 10, 8), goldMat);
-    pommel.position.z = -0.32;
-    this.root.add(pommel);
+    // Cord wrap: a run of small rings down the grip.
+    for (let i = 0; i < 7; i++) {
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.0245, 0.0055, 5, 12), cordMat);
+      ring.position.z = -0.075 - i * 0.035;
+      ring.rotation.y = i * 0.4;
+      this.root.add(ring);
+    }
+
+    // Pommel: a jade disc capped in gold.
+    const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.042, 0.022, 16), jadeMat);
+    disc.rotation.x = Math.PI / 2;
+    disc.position.z = -0.312;
+    this.root.add(disc);
+
+    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.026, 12, 10), goldMat);
+    cap.scale.set(1, 1, 0.7);
+    cap.position.z = -0.332;
+    this.root.add(cap);
+
+    const loop = new THREE.Mesh(new THREE.TorusGeometry(0.016, 0.005, 6, 12), goldMat);
+    loop.position.z = -0.348;
+    this.root.add(loop);
 
     // Tassel at the pommel.
     this.tassel = new Ribbon({
-      segments: 12,
-      length: 0.52,
-      width: 0.07,
+      segments: 14,
+      length: 0.54,
+      width: 0.075,
       color: 0xc2434f,
       waveFreq: 4.6,
       waveSpeed: 4.0,
     });
     this.root.add(this.tassel.mesh);
 
-    this.materials = [this.bladeMat, this.auraMat, goldMat, gripMat];
+    this.materials = [
+      this.bladeMat, this.inlayMat, this.auraMat,
+      goldMat, jadeMat, gripMat, cordMat,
+    ];
     this._v = new THREE.Vector3();
     this._flow = new THREE.Vector3();
   }
@@ -147,6 +283,7 @@ export class Sword {
   update(time, charge, speed) {
     const pulse = 0.78 + Math.sin(time * 2.4) * 0.12;
     this.bladeMat.emissiveIntensity = (0.35 + charge * 1.5) * pulse;
+    this.inlayMat.opacity = (0.2 + charge * 0.75) * pulse;
     this.auraMat.opacity = (0.06 + charge * 0.3) * pulse;
     const flare = 1 + charge * 0.6 + Math.min(1, speed / 70) * 0.5;
     this.aura.scale.set(2.6 * flare, 3.4 * flare, 1.005);
@@ -155,7 +292,7 @@ export class Sword {
     this._flow.set(0, -0.6, -1).lerp(this._v.set(0, 0.05, -1), streaming).normalize();
     this.tassel.update(
       time,
-      this._v.set(0, 0, -0.34),
+      this._v.set(0, 0, -0.36),
       this._flow,
       0.05 + streaming * 0.07,
       1 + streaming * 1.3

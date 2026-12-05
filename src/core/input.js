@@ -28,6 +28,7 @@ export class Input {
     this._lookDY = 0;
     this._wheel = 0;
     this._pressed = new Set();
+    this._dashClick = false;
     this.enabled = true;
     /** Lifetime count of wheel events, so tests can tell "the wheel did
      *  nothing" apart from "the wheel never arrived". */
@@ -64,6 +65,11 @@ export class Input {
     };
     this._onMouseDown = (e) => {
       if (e.button === 0) this.dragging = true;
+      // Right button is the dash, so the hand on the mouse can throw it.
+      if (e.button === 2 && this.enabled) this._dashClick = true;
+    };
+    this._onContextMenu = (e) => {
+      if (this.enabled) e.preventDefault();
     };
     this._onMouseUp = () => {
       this.dragging = false;
@@ -85,6 +91,7 @@ export class Input {
     window.addEventListener('mousemove', this._onMouseMove);
     window.addEventListener('mousedown', this._onMouseDown);
     window.addEventListener('mouseup', this._onMouseUp);
+    element.addEventListener('contextmenu', this._onContextMenu);
     element.addEventListener('wheel', this._onWheel, { passive: false });
     document.addEventListener('pointerlockchange', this._onLockChange);
   }
@@ -129,6 +136,7 @@ export class Input {
       down: this.down('KeyC') || this.down('ShiftRight'),
       boost: this.down('ShiftLeft'),
       toggleFly: this.pressed('KeyF'),
+      dash: this.pressed('KeyQ') || this._dashClick,
       lookDX: this._lookDX,
       lookDY: this._lookDY,
       wheel: this._wheel,
@@ -139,6 +147,7 @@ export class Input {
   /** Clears edge-triggered state. Call once per frame, after sampling. */
   endFrame() {
     this._pressed.clear();
+    this._dashClick = false;
     this._lookDX = 0;
     this._lookDY = 0;
     this._wheel = 0;
@@ -157,13 +166,14 @@ export class Input {
     window.removeEventListener('mousemove', this._onMouseMove);
     window.removeEventListener('mousedown', this._onMouseDown);
     window.removeEventListener('mouseup', this._onMouseUp);
+    this.element.removeEventListener('contextmenu', this._onContextMenu);
     this.element.removeEventListener('wheel', this._onWheel);
     document.removeEventListener('pointerlockchange', this._onLockChange);
   }
 }
 
 const HANDLED = new Set([
-  'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyF', 'KeyC', 'KeyH', 'KeyP', 'KeyM', 'KeyR',
+  'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyF', 'KeyC', 'KeyH', 'KeyP', 'KeyM', 'KeyR', 'KeyQ',
   'Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftLeft', 'ShiftRight',
   'Digit1', 'Digit2', 'Digit3',
 ]);
