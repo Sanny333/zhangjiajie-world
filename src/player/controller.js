@@ -485,8 +485,22 @@ export class PlayerController {
     // blade is in the hand exactly while the body is driving it.
     const u = this.dashTimer / DASH.duration;
     return (
-      THREE.MathUtils.smoothstep(u, 0, 0.24) *
-      (1 - THREE.MathUtils.smoothstep(u, 0.62, 1))
+      THREE.MathUtils.smoothstep(u, 0, 0.16) *
+      (1 - THREE.MathUtils.smoothstep(u, 0.72, 1))
+    );
+  }
+
+  /**
+   * The blow itself: a sharp extension of the blade along the line of
+   * travel, peaking in the middle of the lunge. Without it the sword simply
+   * rides along in the hand and the dash reads as a dodge, not a strike.
+   */
+  pierceBlend() {
+    if (this.dashTimer < 0) return 0;
+    const u = this.dashTimer / DASH.duration;
+    return (
+      THREE.MathUtils.smoothstep(u, 0.16, 0.38) *
+      (1 - THREE.MathUtils.smoothstep(u, 0.52, 0.8))
     );
   }
 
@@ -610,8 +624,9 @@ export class PlayerController {
     if (wield > 0.001) {
       this._v3.setFromMatrixPosition(c.armR.wrist.matrixWorld);
       // The root of the sword is its guard, so step along the blade to put
-      // the grip, not the crossguard, in the fist.
-      this._v3.addScaledVector(this.dashDir, 0.19);
+      // the grip, not the crossguard, in the fist — then drive it further
+      // out through the blow.
+      this._v3.addScaledVector(this.dashDir, 0.19 + this.pierceBlend() * 0.46);
       this.sword.root.position.lerp(this._v3, wield);
       this._qb.setFromUnitVectors(BLADE_AXIS, this.dashDir);
       this.sword.root.quaternion.slerp(this._qb, wield);

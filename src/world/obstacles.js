@@ -232,6 +232,23 @@ export function buildObstacleField(world, trees, solids = {}) {
     field.addLying(l.x, l.z, dirX, dirZ, l.s * 0.92, r, l.y - r * 0.6, l.y + r * 1.7);
   }
 
+  // Ruins. Walls reuse the fallen-log path — a wall is a horizontal run of
+  // cylinders, which is exactly what addLying already builds — so no new
+  // collision primitive is needed for them.
+  for (const r of solids.ruins ?? []) {
+    const base = r.baseY ?? 0;
+    const y0 = base + (r.y0 ?? 0);
+    if (r.type === 'wall') {
+      // A Y rotation of t maps +X to (cos t, 0, -sin t), and the wall piece
+      // is modelled along its own X.
+      const dirX = Math.cos(r.rot);
+      const dirZ = -Math.sin(r.rot);
+      field.addLying(r.x, r.z, dirX, dirZ, r.length, r.radius, y0, y0 + r.height);
+    } else {
+      field.add(r.x, r.z, r.radius, y0, y0 + r.height);
+    }
+  }
+
   return field.build();
 }
 

@@ -299,8 +299,23 @@ test('nothing grows on a lake bed', () => {
   // And the water level query itself must agree with the lakes.
   for (const L of world.lakes) {
     assert.equal(world.waterLevelAt(L.x, L.z), L.level, `${L.name} reports the wrong water line`);
-    const far = world.waterLevelAt(L.x + L.radius * 3, L.z);
-    assert.equal(far, WORLD.waterLevel, 'the lake water line leaks beyond its shore');
+    // Probe somewhere genuinely outside every lake. Fixing on one bearing
+    // at three radii assumes a lake has that much clear water around it,
+    // and two of them legitimately sit closer than that.
+    let probed = false;
+    for (let a = 0; a < 12 && !probed; a++) {
+      const th = (a / 12) * Math.PI * 2;
+      const px = L.x + Math.cos(th) * L.radius * 3;
+      const pz = L.z + Math.sin(th) * L.radius * 3;
+      if (world.lakeAt(px, pz)) continue;
+      probed = true;
+      assert.equal(
+        world.waterLevelAt(px, pz),
+        WORLD.waterLevel,
+        'the lake water line leaks beyond its shore'
+      );
+    }
+    assert.ok(probed, `${L.name} is hemmed in by other lakes on every bearing`);
   }
 });
 

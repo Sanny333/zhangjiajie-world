@@ -9,7 +9,8 @@
  * pillars rise 120-300 m above it, as they do in Wulingyuan.
  */
 
-import { createNoise2D, fbm, clamp, lerp, smoothstep } from './noise.js';
+import { createNoise2D, fbm, clamp, lerp, smoothstep, ridged } from './noise.js';
+import { createBiomes } from './biomes.js';
 
 export const WORLD = {
   /** Half-extent of the playable square, in metres. */
@@ -90,13 +91,23 @@ export const LAKE_TEMPLATES = [
 ];
 
 /** Distance from a point to a waterway's centre line, or Infinity outside it. */
+/**
+ * Distance to a waterway's centre line.
+ *
+ * The run is clamped rather than cut off, so a brook ends in a rounded cap
+ * and the field stays continuous past it. The old version returned Infinity
+ * the moment you stepped off the end, which is invisible to a caller that
+ * only looks within a bank's width — and a one-and-a-half-metre vertical
+ * cliff to anything that reads the distance over a wider range, which is
+ * exactly what the massif gate does.
+ */
 export function distanceToWaterway(w, x, z) {
   if (w.axis === 'z') {
-    if (z < w.from - 80 || z > w.to + 80) return Infinity;
-    return Math.abs(x - w.fn(z));
+    const t = clamp(z, w.from, w.to);
+    return Math.hypot(x - w.fn(t), z - t);
   }
-  if (x < w.from - 80 || x > w.to + 80) return Infinity;
-  return Math.abs(z - w.fn(x));
+  const t = clamp(x, w.from, w.to);
+  return Math.hypot(z - w.fn(t), x - t);
 }
 
 /** The main river's centre line, kept under its old name for convenience. */
@@ -143,12 +154,183 @@ export function createWorld(seed = 20240815) {
    * and the spawn clearing. Lakes are fitted against this, which is why it
    * has to exist separately from terrainHeight.
    */
+  /**
+   * Mountain massifs.
+   *
+   * The valley used to be rolling hills with three hundred metre columns
+   * standing out of them, which reads as posts in a field rather than as
+   * country: there is nothing between the floor and the needles. This puts
+   * real high ground in between.
+   *
+   * Ridged multifractal, raised to a power so the troughs between ridges
+   * pull down rather than merely dipping — that is what makes a range read
+   * as ranges instead of as lumps. Gated by a far slower field so the
+   * mountains occupy part of the valley, not all of it, and faded out along
+   * the waterways and around the spawn clearing so the river, the lakes and
+   * the ground the player already knows do not move under them.
+   */
+  function massifAt(x, z) {
+    // A long fade, and not for subtlety: the waterway bed is carved to an
+    // absolute level, so any ground that rises near a brook is cut through
+    // by a chasm as deep as the ground is high. Keeping the ranges a few
+    // hundred metres back from every watercourse is what stops that.
+    const away = smoothstep(240, 680, distanceToStream(x, z));
+    if (away <= 0) return 0;
+    const clear = smoothstep(90, 360, Math.hypot(x - SPAWN.x, z - SPAWN.z));
+    if (clear <= 0) return 0;
+    const where = smoothstep(0.08, 0.5, fbm(nPlace, x * 0.00061 - 1200, z * 0.00061 + 800, 3));
+    if (where <= 0) return 0;
+    // Four octaves, not five. The terrain mesh samples every 6.25 m, so a
+    // fifth octave puts ridges narrower than two quads into the height
+    // field: they cannot be drawn, they alias, and they leave spikes the
+    // player can get wedged against.
+    const r = ridged(nRock, x * 0.00074 + 500, z * 0.00074 - 300, 4, 2.0, 0.5);
+    const ridge = Math.pow(Math.max(0, r - 0.2) / 0.8, 1.55);
+    // Shoulders: a second, coarser ridge system lying across the first, so
+    // the ranges have spurs instead of running in one direction.
+    const spur = ridged(nBase, x * 0.00033 + 90, z * 0.00033 + 410, 3, 2.3, 0.5);
+    return (ridge * 0.78 + Math.pow(Math.max(0, spur - 0.3) / 0.7, 1.8) * 0.34) * where * away * clear * 192;
+  }
+
+  /**
+   * A slot canyon.
+   *
+   * One sinuous cut across the ranges, narrow at the floor and flaring at
+   * the rim, for flying through at speed. The floor is held above the water
+   * line rather than cut to a fixed depth: the global water line applies
+   * everywhere, so anything below it would read as underwater to the swim
+   * logic while having no water surface to swim in.
+   */
+  const CANYON = {
+    // Confined to the stretch where there is enough height to cut into. Run
+    // across the whole valley it spends most of its length as an ordinary
+    // shallow draw, which reads as a mistake rather than as a canyon.
+    from: 180,
+    to: 1180,
+    fn: (z) =>
+      -890 + Math.sin(z * 0.0039) * 165 + Math.sin(z * 0.00118 + 2.1) * 115,
+  };
+
+  function canyonCut(x, z, h) {
+    const t = clamp(z, CANYON.from, CANYON.to);
+    const d = Math.hypot(x - CANYON.fn(t), z - t);
+    if (d > 92) return h;
+    // Clear of the water and of the ground the player starts on.
+    if (distanceToStream(x, z) < 150) return h;
+    if (Math.hypot(x - SPAWN.x, z - SPAWN.z) < 300) return h;
+
+    // Narrow floor, flaring walls, and benches part way up where the rock
+    // is softer — a straight V reads as a ditch rather than as a slot.
+    const inner = 1 - smoothstep(9, 26, d);
+    const outer = 1 - smoothstep(26, 92, d);
+    const bench = (1 - smoothstep(30, 44, d)) * 0.18;
+    const cut = inner * 0.78 + outer * 0.22 + bench;
+    const floor = Math.max(WORLD.waterLevel + 5, h - 86);
+    return lerp(h, floor, clamp(cut, 0, 1) * 0.97);
+  }
+
+  /**
+   * Terraced paddies.
+   *
+   * Two hillsides cut into steps. The staircase is smoothed rather than
+   * stepped with a floor(): a hard step is a vertical wall, which a height
+   * field sampled every six metres cannot draw and a walking player cannot
+   * climb. Holding each tread flat and spending the last quarter of the
+   * step's height on the riser gives the same banded silhouette from a
+   * distance and a slope you can still walk up.
+   */
+  let PADDIES = null;
+  const seatPaddies = () => {
+    const out = [];
+    const r = createNoise2D(seed + 977);
+    // Search for a seat rather than taking the first bearing the seed
+    // offers. A terrace centred on a brook is faded out by its own stream
+    // gate and silently does nothing.
+    for (let i = 0; i < 2; i++) {
+      const base = (r(i * 3.1, 7.7) * 0.5 + 0.5) * Math.PI * 2;
+      let best = null;
+      // Angle and distance both, not angle alone: one ring through the
+      // valley rarely crosses a hillside that is clear of water, clear of
+      // the spawn, and sloped — and the search quietly finds nothing.
+      const RINGS = [0.3, 0.4, 0.5, 0.6, 0.7];
+      for (let k = 0; k < 36 * RINGS.length && !best; k++) {
+        const a = base + ((k % 36) / 36) * Math.PI * 2;
+        const dist = WORLD.halfSize * RINGS[Math.floor(k / 36)];
+        const x = Math.cos(a) * dist;
+        const z = Math.sin(a) * dist;
+        const clearWater = distanceToStream(x, z);
+        const clearSpawn = Math.hypot(x - SPAWN.x, z - SPAWN.z);
+        if (clearWater < 300 || clearSpawn < 420) continue;
+        // Terraces only read as terraces on a slope. Too flat and they are
+        // open fields with puddles; too steep and every tread is a ledge.
+        const gx = (landHeight(x + 70, z) - landHeight(x - 70, z)) / 140;
+        const gz = (landHeight(x, z + 70) - landHeight(x, z - 70)) / 140;
+        const grade = Math.hypot(gx, gz);
+        if (grade < 0.1 || grade > 0.8) continue;
+        let apart = true;
+        for (const o of out) if (Math.hypot(o.x - x, o.z - z) < 620) apart = false;
+        if (!apart) continue;
+        best = { x, z, clearWater, grade };
+      }
+      if (!best) continue;
+      out.push({
+        x: best.x,
+        z: best.z,
+        // Never wider than the clear water around it.
+        radius: Math.min(190 + (r(i * 1.7, 9.4) * 0.5 + 0.5) * 90, best.clearWater - 90),
+        step: 3.0 + (r(i * 2.9, 4.1) * 0.5 + 0.5) * 1.4,
+      });
+    }
+    return out;
+  };
+
+  function paddyWeight(x, z) {
+    // Null while the seats are still being chosen: that search calls
+    // landHeight, which calls back in here, and the cycle has to stop
+    // somewhere.
+    if (!PADDIES) return 0;
+    let w = 0;
+    for (let i = 0; i < PADDIES.length; i++) {
+      const p = PADDIES[i];
+      const d = Math.hypot(x - p.x, z - p.z);
+      if (d > p.radius) continue;
+      w = Math.max(w, 1 - smoothstep(p.radius * 0.55, p.radius, d));
+    }
+    if (w <= 0) return 0;
+    // Not over the water, not on the spawn clearing.
+    w *= smoothstep(70, 190, distanceToStream(x, z));
+    w *= smoothstep(120, 320, Math.hypot(x - SPAWN.x, z - SPAWN.z));
+    return w;
+  }
+
+  /** Which paddy, if any, governs this point. */
+  function paddyAt(x, z) {
+    if (!PADDIES) return null;
+    for (let i = 0; i < PADDIES.length; i++) {
+      const p = PADDIES[i];
+      if (Math.hypot(x - p.x, z - p.z) <= p.radius) return p;
+    }
+    return null;
+  }
+
+  function terraceHeight(x, z, h) {
+    const w = paddyWeight(x, z);
+    if (w <= 0) return h;
+    const p = paddyAt(x, z);
+    const t = h / p.step;
+    const i = Math.floor(t);
+    const f = t - i;
+    const shaped = (i + smoothstep(0.74, 1.0, f)) * p.step;
+    return lerp(h, shaped, w * 0.94);
+  }
+
   function landHeight(x, z) {
     // Rolling hills. The constant matters: fbm is zero-mean, so without it
     // half the valley would sit below the water line and flood.
     let h = 36 + fbm(nBase, x * 0.00085, z * 0.00085, 4) * 24;
     h += fbm(nDetail, x * 0.0042, z * 0.0042, 3) * 8;
     h += fbm(nRock, x * 0.018, z * 0.018, 2) * 1.6;
+    h += massifAt(x, z);
 
     // Lift the far edges so the basin feels enclosed by distant ranges.
     const r = Math.hypot(x, z) / WORLD.halfSize;
@@ -158,16 +340,22 @@ export function createWorld(seed = 20240815) {
     for (let i = 0; i < WATERWAYS.length; i++) {
       const w = WATERWAYS[i];
       const d = distanceToWaterway(w, x, z);
-      if (d === Infinity || d > w.bank * 1.6) continue;
+      if (d > w.bank * 1.6) continue;
       // The valley floor flattens out into a flood plain near the water...
+      //
       const plain = 1 - smoothstep(w.halfWidth, w.bank, d);
       h = lerp(h, h * 0.5 + 8, plain * 0.62);
-      // ...and then drops into the channel itself.
+      // ...and then drops into the channel itself. The bed is an absolute
+      // level, so the land either side has to stay low — see the stream
+      // fade in massifAt, which is why it reaches so far out.
       const channel = 1 - smoothstep(w.halfWidth * 0.55, w.halfWidth * 1.45, d);
       const bed =
         WORLD.waterLevel - w.depth + fbm(nDetail, x * 0.02, z * 0.02, 2) * 1.3;
       h = lerp(h, bed, channel * 0.95);
     }
+
+    h = canyonCut(x, z, h);
+    h = terraceHeight(x, z, h);
 
     // Flatten a small clearing at the spawn point so the player starts level.
     const ds = Math.hypot(x - SPAWN.x, z - SPAWN.z);
@@ -220,7 +408,9 @@ export function createWorld(seed = 20240815) {
     return Math.hypot(dx, dz);
   }
 
-  const pillars = generatePillars({ nPlace, nRock, terrainHeight, seed, lakes });
+  PADDIES = seatPaddies();
+
+  const pillars = generatePillars({ nPlace, nRock, terrainHeight, massifAt, seed, lakes });
   const grid = buildPillarGrid(pillars);
   const islands = generateIslands(seed + 707, pillars);
 
@@ -338,9 +528,43 @@ export function createWorld(seed = 20240815) {
         const deck = islandDeckAt(isl, x, z);
         if (deck !== -Infinity && deck > h && fromY >= deck - 2.5) h = deck;
       }
+      // Bridge decks: a catenary between two summits. Projecting the query
+      // onto the span and evaluating the same curve the planks are built
+      // from means the floor you stand on and the floor you see are one
+      // equation, not two that have to be kept in agreement.
+      for (let i = 0; i < spanDecks.length; i++) {
+        const s2 = spanDecks[i];
+        const t =
+          ((x - s2.ax) * s2.dx + (z - s2.az) * s2.dz) / s2.len2;
+        if (t < 0 || t > 1) continue;
+        const cx = s2.ax + s2.dx * t;
+        const cz = s2.az + s2.dz * t;
+        if (Math.hypot(x - cx, z - cz) > s2.halfWidth) continue;
+        const deck =
+          s2.ay + (s2.by - s2.ay) * t - s2.sag * 4 * t * (1 - t);
+        if (deck > h && fromY >= deck - 2.5) h = deck;
+      }
+      // Ruin floors: temple platforms and shrine steps you can stand on.
+      // Filled in after the world is built, so this starts empty and stays
+      // empty for any caller that never plans ruins.
+      for (let i = 0; i < ruinDecks.length; i++) {
+        const d = ruinDecks[i];
+        const dx = x - d.x;
+        const dz = z - d.z;
+        if (Math.abs(dx) > d.reach || Math.abs(dz) > d.reach) continue;
+        const lx = dx * d.cos + dz * d.sin;
+        const lz = -dx * d.sin + dz * d.cos;
+        if (Math.abs(lx) > d.halfW || Math.abs(lz) > d.halfD) continue;
+        if (d.y > h && fromY >= d.y - 2.5) h = d.y;
+      }
     }
     return h;
   }
+
+  /** Walkable ruin floors, registered after the ruins are planned. */
+  const ruinDecks = [];
+  /** Walkable bridge spans, likewise. */
+  const spanDecks = [];
 
   const world = {
     seed,
@@ -408,6 +632,61 @@ export function createWorld(seed = 20240815) {
   };
 
   world.spawn.y = terrainHeight(SPAWN.x, SPAWN.z);
+  // Attached after construction: the biome field reads terrainHeight, so it
+  // needs the finished world rather than the half-built literal.
+  world.biomes = createBiomes(world);
+
+  world.paddies = PADDIES;
+  world.paddyWeight = paddyWeight;
+  /** The flat tread a point sits on, and how much of a tread it is on. */
+  world.paddyTread = (x, z) => {
+    const w = paddyWeight(x, z);
+    if (w < 0.35) return null;
+    const p = paddyAt(x, z);
+    const h = terrainHeight(x, z);
+    const t = h / p.step;
+    const f = t - Math.floor(t);
+    // Only the flat part of a tread holds water.
+    if (f > 0.62) return null;
+    return { level: Math.floor(t) * p.step + p.step * 0.1, weight: w };
+  };
+
+  world.ruinDecks = ruinDecks;
+  world.spanDecks = spanDecks;
+  /** Register a walkable catenary between two points. */
+  world.addSpanDeck = (span) => {
+    const dx = span.bx - span.ax;
+    const dz = span.bz - span.az;
+    spanDecks.push({
+      ax: span.ax,
+      az: span.az,
+      ay: span.ay,
+      by: span.by,
+      dx,
+      dz,
+      len2: dx * dx + dz * dz || 1,
+      sag: span.sag,
+      halfWidth: span.halfWidth ?? 1.05,
+    });
+  };
+  /**
+   * Register a walkable rectangle. Stored with its own sin/cos and a
+   * bounding reach so the per-sample test is three comparisons before any
+   * trigonometry.
+   */
+  world.addRuinDeck = (deck) => {
+    ruinDecks.push({
+      x: deck.x,
+      z: deck.z,
+      y: deck.y,
+      halfW: deck.halfW,
+      halfD: deck.halfD,
+      cos: Math.cos(deck.rot),
+      sin: Math.sin(deck.rot),
+      reach: Math.hypot(deck.halfW, deck.halfD),
+    });
+  };
+
   return world;
 }
 
@@ -515,7 +794,7 @@ export function pillarProfile(p, t) {
   return Math.max(0.08, f);
 }
 
-function generatePillars({ nPlace, nRock, terrainHeight, seed, lakes }) {
+function generatePillars({ nPlace, nRock, terrainHeight, massifAt, seed, lakes }) {
   const pillars = [];
   const rnd = createNoise2D(seed + 55);
   const cell = 104; // nominal spacing between candidate columns
@@ -532,7 +811,12 @@ function generatePillars({ nPlace, nRock, terrainHeight, seed, lakes }) {
       // Density field: dense forests of stone with open glades between them.
       const density = fbm(nPlace, x * 0.0011, z * 0.0011, 3) * 0.5 + 0.5;
       const pick = rnd(x * 0.013 + 7.1, z * 0.013 - 3.4) * 0.5 + 0.5;
-      if (pick > density * 1.22) continue;
+      // Columns are what is left when a massif erodes, so they belong on
+      // and around the ranges. A handful of outliers still stand alone on
+      // the valley floor, which is where they look deliberate rather than
+      // scattered.
+      const onRange = smoothstep(4, 46, massifAt ? massifAt(x, z) : 60);
+      if (pick > density * (0.72 + onRange * 0.9)) continue;
 
       // Keep the stream corridor and the spawn glade clear.
       if (distanceToStream(x, z) < 52) continue;
@@ -550,7 +834,9 @@ function generatePillars({ nPlace, nRock, terrainHeight, seed, lakes }) {
       // Wulingyuan's quartzite weathers into needles, not stumps — the height
       // to width ratio runs from about 10:1 to over 25:1, so keep them lean.
       const slender = rnd(x * 0.019 + 61, z * 0.019 - 17) * 0.5 + 0.5;
-      const height = lerp(120, 330, Math.pow(hr, 1.3)) * lerp(0.88, 1.16, density);
+      // Shorter than before: the needles no longer have to carry all of the
+      // valley's height on their own.
+      const height = lerp(95, 255, Math.pow(hr, 1.3)) * lerp(0.88, 1.16, density);
       const radius = lerp(5.5, 15.5, rr * 0.65 + (1 - slender) * 0.35) * lerp(0.86, 1.12, hr);
 
       const p = {

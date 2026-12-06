@@ -121,6 +121,7 @@ const SPECIES_HEIGHT = {
   maple: [7, 15],
   spirit: [9, 19],
   snag: [6, 14],
+  bamboo: [12, 22],
 };
 
 /**
@@ -130,8 +131,11 @@ const SPECIES_HEIGHT = {
  */
 export function scatterForest(world, trails, { quality = 'medium' } = {}) {
   const biome = createBiome(world);
+  const regions = world.biomes;
+  const ruinSites = world.ruinSites ?? [];
   const step = quality === 'low' ? 7.4 : quality === 'high' ? 4.4 : 5.4;
   const out = [];
+  const region = {};
 
   const stats = sweep(world, {
     step,
@@ -140,7 +144,41 @@ export function scatterForest(world, trails, { quality = 'medium' } = {}) {
     accept: (c) => {
       // Nothing grows on a cliff.
       if (c.slope > 1.5) return false;
-      const d = biome.forestDensity(c.x, c.z);
+      // Never on the spawn point itself. The clearing in the height field
+      // only flattens the ground; it does not stop anything growing there,
+      // and a bamboo stand reaching the spawn is enough to put a culm
+      // exactly where the player appears.
+      const dSpawn = Math.hypot(c.x - world.spawn.x, c.z - world.spawn.z);
+      if (dSpawn < 8) return false;
+      if (dSpawn < 22 && c.rand() > smoothstep(8, 22, dSpawn)) return false;
+
+      // Terraces are worked ground. A paddy under a closed canopy is just
+      // a hillside with odd contours.
+      const paddy = world.paddyWeight ? world.paddyWeight(c.x, c.z) : 0;
+      if (paddy > 0.08 && c.rand() < paddy * 0.97) return false;
+
+      // Keep out of the ruins. Thinning rather than a hard edge, so the
+      // forest closes in on a courtyard instead of stopping at a circle.
+      if (ruinSites.length) {
+        let keep = 1;
+        for (const s2 of ruinSites) {
+          const dist = Math.hypot(c.x - s2.x, c.z - s2.z);
+          keep *= smoothstep(s2.radius * 0.72, s2.radius * 1.5, dist);
+          if (keep < 0.02) return false;
+        }
+        if (c.rand() > keep) return false;
+      }
+
+      let d = biome.forestDensity(c.x, c.z);
+      // Regions have their own idea of how thick the cover should be: a
+      // bamboo grove is thicker than any wood, burnt ground is nearly bare,
+      // and heath carries only scattered trees.
+      regions.coresAt(c.x, c.z, c.y, region);
+      let cover = 1;
+      cover = lerp(cover, 1.3, region.bamboo);
+      cover = lerp(cover, 0.16, region.dead);
+      cover = lerp(cover, 0.26, region.heath);
+      d = Math.min(1, d * cover);
       if (d <= 0.02) return false;
       // Trees thin out on steeper ground.
       const slopeFactor = 1 - smoothstep(0.6, 1.5, c.slope) * 0.7;
@@ -154,12 +192,15 @@ export function scatterForest(world, trails, { quality = 'medium' } = {}) {
       const rand = c.rand;
       const m = biome.moisture(c.x, c.z, c.y);
       const s = biome.stand(c.x, c.z);
-      const species = pickSpecies(c.y, m, s, rand);
+      regions.coresAt(c.x, c.z, c.y, region);
+      const species = pickSpecies(c.y, m, s, rand, region);
       const [lo, hi] = SPECIES_HEIGHT[species];
       // Trees in dense stands race each other upward; isolated ones spread.
       const h = lerp(lo, hi, Math.pow(rand(), 1.45)) * lerp(0.86, 1.14, c.density);
       const tint = 0.82 + rand() * 0.36;
       const warm = species === 'maple' ? 1 : lerp(0.94, 1.06, rand());
+      // Burnt country bleaches everything standing in it.
+      const ash = 1 - region.dead * 0.3;
       out.push({
         species,
         x: c.x,
@@ -170,9 +211,9 @@ export function scatterForest(world, trails, { quality = 'medium' } = {}) {
         rotY: rand() * Math.PI * 2,
         tiltX: (rand() - 0.5) * 0.1 * (1 + c.slope),
         tiltZ: (rand() - 0.5) * 0.1 * (1 + c.slope),
-        r: tint * warm,
-        g: tint,
-        b: tint * lerp(0.9, 1.0, rand()),
+        r: tint * warm * ash,
+        g: tint * ash,
+        b: tint * lerp(0.9, 1.0, rand()) * ash,
       });
     },
   });
@@ -184,7 +225,20 @@ export function scatterForest(world, trails, { quality = 'medium' } = {}) {
   return { placements: out, tested: stats.tested };
 }
 
-function pickSpecies(y, moisture, stand, rand) {
+/**
+ * @param {object} region  biome weights at this point
+ */
+function pickSpecies(y, moisture, stand, rand, region) {
+  // A region with a strong claim overrides the usual moisture and elevation
+  // rules — that is the whole point of having regions.
+  if (region) {
+    const r0 = rand();
+    if (r0 < region.bamboo) return rand() < 0.94 ? 'bamboo' : 'broadleaf';
+    if (r0 < region.bamboo + region.dead) return rand() < 0.86 ? 'snag' : 'pine';
+    if (r0 < region.bamboo + region.dead + region.heath) {
+      return rand() < 0.6 ? 'pine' : rand() < 0.7 ? 'birch' : 'snag';
+    }
+  }
   if (y > 165) return rand() < 0.82 ? 'pine' : 'snag';
   const r = rand();
   if (moisture > 0.62) {

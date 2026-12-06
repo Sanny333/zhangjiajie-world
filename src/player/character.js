@@ -904,7 +904,10 @@ export class Character {
     const w = clamp(s.dashWeight ?? 0, 0, 1);
 
     const coil = smoothstep(0.0, 0.12, t) * (1 - smoothstep(0.12, 0.3, t));
-    const thrust = smoothstep(0.16, 0.34, t) * (1 - smoothstep(0.62, 1.0, t));
+    const thrust = smoothstep(0.16, 0.34, t) * (1 - smoothstep(0.68, 1.0, t));
+    // The blow: a short spike inside the thrust where the body commits and
+    // the arm snaps out to its full reach.
+    const pierce = smoothstep(0.16, 0.38, t) * (1 - smoothstep(0.52, 0.8, t));
     const k = w * Math.max(coil, thrust);
     if (k < 0.001) return;
 
@@ -915,9 +918,11 @@ export class Character {
     // out along the line of travel.
     // A thrust runs out level along the line of travel, a little above the
     // horizontal. 2.35 rad put the arm at 135 degrees, pointing at the sky.
-    const sx = 1.78 * thrust - 0.55 * coil;
+    const sx = 1.78 * thrust + 0.22 * pierce - 0.55 * coil;
     this._blend(lead.shoulder, sx, 0.15 * thrust, -0.12 - 0.3 * coil, k);
-    this._blend(lead.elbow, 0.2 + 1.5 * coil - 0.15 * thrust, 0, 0, k);
+    // The elbow straightens through the blow: that is what makes it a
+    // thrust rather than a shove.
+    this._blend(lead.elbow, 0.2 + 1.5 * coil - 0.15 * thrust - 0.18 * pierce, 0, 0, k);
     this._blend(lead.wrist, 0.1 + 0.4 * coil, 0, 0, k);
 
     this._blend(off.shoulder, -1.05 * thrust + 0.35 * coil, -0.2 * thrust, 0.75 + 0.3 * thrust, k);
@@ -935,7 +940,7 @@ export class Character {
     // Negative is forward in body space, so a lunge drives the trunk
     // negative; these were positive, which arched the back away from the
     // blade it was supposed to be behind.
-    this._blend(this.hips, -0.3 * thrust + 0.2 * coil, -0.1 * thrust, 0, k);
+    this._blend(this.hips, -0.3 * thrust - 0.12 * pierce + 0.2 * coil, -0.1 * thrust, 0, k);
     this._blend(this.spine, -0.14 * thrust + 0.18 * coil, 0.14 * thrust - 0.16 * coil, 0, k);
     this._blend(this.torso, -0.2 * thrust + 0.26 * coil, 0.18 * thrust - 0.2 * coil, 0, k);
     this._blend(this.neck, 0.3 * thrust - 0.1 * coil, 0.08 * thrust, 0, k);

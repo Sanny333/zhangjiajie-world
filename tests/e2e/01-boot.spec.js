@@ -5,7 +5,11 @@ test('the world loads, builds, and renders without errors', async ({ page }) => 
   const { errors } = await launchGame(page);
 
   const stats = await page.evaluate(() => window.__GAME__.stats);
-  expect(stats.pillars, 'no stone columns were generated').toBeGreaterThan(150);
+  // Deliberately fewer than the 260 this once asserted against. The columns
+  // are erosional remnants of the ranges now, clustered on and around them
+  // with a scattering of outliers, rather than a field of posts standing
+  // out of rolling hills.
+  expect(stats.pillars, 'no stone columns were generated').toBeGreaterThan(80);
   expect(stats.islands).toBe(16);
   expect(stats.waterfalls).toBeGreaterThan(0);
   expect(stats.lakes, 'no lakes').toBeGreaterThan(4);

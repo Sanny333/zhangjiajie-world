@@ -341,6 +341,8 @@ export class GroundCover {
     this._s = new THREE.Vector3();
     this._c = new THREE.Color();
     this._biome = createBiome(world);
+    // Reused so the per-tuft region lookup stays allocation free.
+    this._region = {};
     this._lastCx = 0x7fffffff;
     this._lastCz = 0x7fffffff;
     this.placed = 0;
@@ -401,6 +403,8 @@ export class GroundCover {
           wear,
           density: this._biome.forestDensity(x, z),
           moisture: this._biome.moisture(x, z, ty),
+          region: w.biomes.coresAt(x, z, ty, this._region),
+          paddy: w.paddyWeight ? w.paddyWeight(x, z) : 0,
         };
         const p = this.chance * (this.weight ? this.weight(ctx) : 1);
         if (GroundCover.hash(ax, az, salt + 3) < p) {
@@ -675,8 +679,14 @@ export function buildGroundCover(world, trails, quality = 'medium') {
       size: [0.42, 0.95],
       salt: 100,
       chance: 0.95,
-      // Grass likes open ground and gives way under foot.
-      weight: (c) => (0.45 + (1 - c.density) * 0.55) * (c.wear > 0.8 ? 0.1 : 1),
+      // Grass likes open ground and gives way under foot. Heath is almost
+      // nothing but grass; burnt ground keeps a dry stubble of it; a bamboo
+      // floor is litter, not turf.
+      weight: (c) =>
+        (0.45 + (1 - c.density) * 0.55) *
+        (c.wear > 0.8 ? 0.1 : 1) *
+        (1 + c.region.heath * 1.5 - c.region.dead * 0.45 - c.region.bamboo * 0.55) *
+        (1 - c.paddy * 0.55),
       sink: 0.06,
       tint: 0.2,
     }),
@@ -689,8 +699,14 @@ export function buildGroundCover(world, trails, quality = 'medium') {
       size: [0.6, 1.8],
       salt: 200,
       chance: 0.85,
-      // Ferns want shade and damp.
-      weight: (c) => (0.25 + c.density * 0.75) * (0.4 + c.moisture * 0.8),
+      // Ferns want shade and damp, and want nothing at all to do with
+      // burnt ground or open heath.
+      weight: (c) =>
+        (0.25 + c.density * 0.75) *
+        (0.4 + c.moisture * 0.8) *
+        Math.max(0, 1 - c.region.dead * 1.1 - c.region.heath * 0.85) *
+        (1 + c.region.bamboo * 0.6) *
+        Math.max(0, 1 - c.paddy * 1.4),
       sink: 0.1,
       tint: 0.26,
       lean: 0.18,
@@ -704,7 +720,10 @@ export function buildGroundCover(world, trails, quality = 'medium') {
       size: [0.4, 1.15],
       salt: 300,
       chance: 0.8,
-      weight: (c) => 0.3 + c.density * 0.7,
+      weight: (c) =>
+        (0.3 + c.density * 0.7) *
+        Math.max(0, 1 - c.region.dead * 1.2 - c.region.heath * 0.5) *
+        Math.max(0, 1 - c.paddy * 1.5),
       sink: 0.05,
       tint: 0.3,
       lean: 0.22,
@@ -718,8 +737,11 @@ export function buildGroundCover(world, trails, quality = 'medium') {
       size: [0.2, 0.42],
       salt: 400,
       chance: 0.55,
-      // Flowers want light: clearings and the trodden verges of the paths.
-      weight: (c) => (1 - c.density) * 0.8 + (c.wear > 0.25 && c.wear < 0.72 ? 0.5 : 0),
+      // Flowers want light: clearings, the trodden verges of the paths, and
+      // above all the open heath. Nothing flowers on burnt ground.
+      weight: (c) =>
+        ((1 - c.density) * 0.8 + (c.wear > 0.25 && c.wear < 0.72 ? 0.5 : 0) + c.region.heath * 0.9) *
+        Math.max(0, 1 - c.region.dead * 1.4),
       sink: 0.03,
       tint: 0.16,
     }),

@@ -23,6 +23,9 @@ import { buildTrails } from './world/trails.js';
 import { scatterForest } from './world/scatter.js';
 import { Forest } from './world/forest.js';
 import { buildObstacleField } from './world/obstacles.js';
+import { planRuins, buildRuins } from './world/ruins.js';
+import { planBridges, buildBridges } from './world/bridges.js';
+import { buildPaddyWater } from './world/paddies.js';
 import { updateWind } from './world/wind.js';
 import { smoothMax } from './world/noise.js';
 import { resolvePillarPenetration } from './player/physics.js';
@@ -110,6 +113,20 @@ async function boot() {
 
     loader.progress(0.60, '播种成林 · seeding the forest');
     await nextFrame();
+    // Ruins are planned before anything is scattered, so the forest knows
+    // to keep out of their courtyards.
+    const ruinPlan = planRuins(world, trails);
+    world.ruinSites = ruinPlan.sites;
+    const ruins = buildRuins(world, ruinPlan);
+    engine.scene.add(ruins.group);
+
+    const paddyWater = buildPaddyWater(world);
+    engine.scene.add(paddyWater.group);
+
+    const bridgeSpans = planBridges(world);
+    const bridges = buildBridges(world, bridgeSpans);
+    engine.scene.add(bridges.group);
+
     const scattered = scatterForest(world, trails, { quality: QUALITY });
 
     loader.progress(0.68, '生枝展叶 · growing branch and leaf');
@@ -127,7 +144,10 @@ async function boot() {
     loader.progress(0.80, '立木为障 · making the wood solid');
     await nextFrame();
     // Everything with real bulk, so the player cannot walk through a trunk.
-    world.obstacles = buildObstacleField(world, scattered.placements, undergrowth.solids);
+    world.obstacles = buildObstacleField(world, scattered.placements, {
+      ...undergrowth.solids,
+      ruins: ruins.solids,
+    });
 
     loader.progress(0.76, '引水飞瀑 · letting the water fall');
     await nextFrame();
@@ -733,6 +753,27 @@ function installTestHooks() {
     /** Fire a dash without a keypress, so tests can drive it directly. */
     dash() {
       return game.controller.dash();
+    },
+    /** Where the terraces are, for the visual checks. */
+    paddySpots() {
+      return (game.world.paddies ?? []).map((p) => ({ x: p.x, z: p.z, radius: p.radius, step: p.step }));
+    },
+    /** Where the bridges are, for the visual checks. */
+    bridgeSpots() {
+      return (game.world.spanDecks ?? []).map((s) => ({
+        ax: s.ax, az: s.az, ay: s.ay, by: s.by,
+        bx: s.ax + s.dx, bz: s.az + s.dz, sag: s.sag,
+      }));
+    },
+    /** Where the ruins are, for the visual checks. */
+    ruinSpots() {
+      return (game.world.ruinSites ?? []).map((s) => ({
+        kind: s.kind, x: s.x, y: s.y, z: s.z, radius: s.radius,
+      }));
+    },
+    /** Which region a point falls in, for the visual checks. */
+    biomeAt(x, z) {
+      return game.world.biomes.dominantAt(x, z, game.world.terrainHeight(x, z));
     },
     /** Water state at the player, for the automated checks. */
     obstacleInfo() {

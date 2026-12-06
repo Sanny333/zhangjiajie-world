@@ -16,10 +16,12 @@ import { islandVAt } from '../world/worldgen.js';
  * has time to settle out of the lunge before control returns.
  */
 export const DASH = {
-  duration: 0.42,     // whole move, including the recovery
-  driveTime: 0.26,    // how long thrust is actually applied
-  speed: 86,          // m/s in the air: about 22 m of travel
-  groundSpeed: 30,    // a shorter lunge on foot
+  // Long enough to read. At 0.42 s the whole thing — draw, lunge, pierce,
+  // recover — went past in about six frames and registered as a blur.
+  duration: 0.72,     // whole move, including the recovery
+  driveTime: 0.34,    // how long thrust is actually applied
+  speed: 68,          // m/s in the air: about 23 m of travel
+  groundSpeed: 26,    // a shorter lunge on foot
   cooldown: 6.0,      // long enough that spending it is a real decision
 };
 
@@ -490,15 +492,23 @@ export function stepGround(world, pos, vel, dt, wasGrounded, opts = {}) {
   // something it had cleared at the old height. It has to run after the
   // ground snap, because that is what finally decides where the body is.
   if (world.obstacles) {
-    const pushed = world.obstacles.resolve(
-      pos,
-      radius,
-      pos.y + PLAYER.solidFrom,
-      pos.y + PLAYER.solidTo
-    );
-    if (pushed) {
-      vel.x *= 0.2;
-      vel.z *= 0.2;
+    // Two passes, not one. The push is horizontal, so it moves the ground
+    // underfoot as well, and a single pass can also leave a body wedged
+    // between two trunks resolved out of one and into the other. Re-seating
+    // and testing again settles both; a third pass has never been needed.
+    for (let pass = 0; pass < 2; pass++) {
+      const pushed = world.obstacles.resolve(
+        pos,
+        radius,
+        pos.y + PLAYER.solidFrom,
+        pos.y + PLAYER.solidTo
+      );
+      if (!pushed) break;
+      vel.x *= 0.45;
+      vel.z *= 0.45;
+      if (grounded) {
+        pos.y = world.surfaceHeight(pos.x, pos.z, pos.y + stepHeight);
+      }
     }
   }
 

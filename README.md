@@ -175,6 +175,107 @@ bounding sphere instead subtracts the full crown height from every measurement
 and drags tiles a hundred metres away into the most expensive level — which
 cost 1.8 million triangles before it was caught.
 
+### Regions
+
+The valley used to be forest everywhere, with clearings as the only
+variation. `biomes.js` lays a second, much coarser field over it — bamboo
+grove, burnt ground, open heath, and forest for everything left over — and
+each changes which trees grow, how thickly, what the undergrowth is, and
+what colour the ground is underneath.
+
+Borders come from three low-frequency noise fields rather than from cells,
+so they wander and interlock instead of meeting at straight seams. Claims
+resolve in priority order and **each takes only the room the ones before it
+left**, which makes the four weights a partition of unity by construction.
+Scaling by the remaining *fraction* instead looks equivalent and is not: it
+lets the total reach `1 + bamboo × dead`, which a unit test caught at
+`1.017`.
+
+The ground shader samples the field from a baked 512² texture — the features
+are hundreds of metres across, so seven metres a texel already over-resolves
+it. Each weight is remapped through a smoothstep before it is mixed, so the
+middle of a region commits fully to its own ground and only the borders
+blend. Mixing by the raw weight washes everything back toward forest,
+because 0.45 is enough to be the dominant claim but not enough to look like
+anything.
+
+### Mountains, and what the columns are now
+
+The valley used to be rolling hills with three-hundred-metre columns
+standing out of them, which reads as posts in a field rather than as
+country: there is nothing between the floor and the needles. There are real
+ranges in between now — ridged multifractal, raised to a power so the
+troughs between ridges pull down rather than merely dipping, which is what
+makes a range read as ranges instead of as lumps.
+
+The columns followed. They are what is left when a massif erodes, so they
+cluster on and around the ranges with a scattering of outliers on the open
+floor, and there are **122 of them rather than 260**, each shorter than
+before: the needles no longer have to carry all of the valley's height on
+their own.
+
+Two things the ranges exposed rather than caused:
+
+`distanceToWaterway` used to return `Infinity` the moment you stepped past
+the end of a brook. That is invisible to a caller that only looks within a
+bank's width, and a **one-and-a-half-metre vertical cliff** to anything
+reading the distance over a wider range — which is exactly what the massif
+gate does. The run is clamped now, so a brook ends in a rounded cap and the
+field stays continuous.
+
+The waterway bed is carved to an *absolute* level, so any ground that rises
+near a brook gets cut through by a chasm as deep as the ground is high. The
+massif fade reaches two hundred and forty metres out from every watercourse
+for that reason alone. One such chasm survives where a brook crosses the
+valley rim — measuring the terrain with the ranges switched off gives the
+same gradient in the same place, so it predates them.
+
+A **slot canyon** runs for a kilometre through the high ground, 112 m deep
+at its best, narrow at the floor and flaring at the rim. It is confined to
+the stretch with enough height to cut into: run across the whole valley it
+spends most of its length as an ordinary shallow draw.
+
+Two hillsides are cut into **terraced paddies**. The staircase is smoothed
+rather than stepped with a `floor()`, because a hard step is a vertical wall
+that a height field sampled every six metres cannot draw and a walking
+player cannot climb. Holding each tread flat and spending the last quarter
+of the step's height on the riser gives the same banded silhouette and a
+slope you can still walk up. Water sits a third of a metre deep on the flat
+part of each tread — below the depth at which the swim logic takes over, so
+you wade through it and no physics needs to know it is there.
+
+### Ruins
+
+Seventeen sites to a valley, plus four shrines perched on summits, in four
+kinds: walled courtyards, temples on stepped platforms, watchtowers, and
+small intact shrines you can walk into. Temple floors and shrine platforms
+register as decks — the same mechanism the floating islands use — so you can
+stand on them.
+
+Everything is built from **courses of individual jittered blocks**. A wall
+modelled as a box is a box however it is textured; eleven rows of stones
+with a break wandering along the top is masonry, and it costs about nine
+hundred triangles. The whole kit is 8,286 unique triangles, instanced across
+every site.
+
+The break line comes from three sines of different periods, so it has no
+repeat you can pick out by eye. Choosing a *kind* and then testing whether
+it fits gave ten watchtowers, seven shrines and nothing else — a valley this
+folded almost never has 21 m of level ground where you happen to look.
+Measuring the ground first and fitting the largest kind that suits gives a
+spread.
+
+Walls reuse the fallen-log collision path: a wall is a horizontal run of
+cylinders, which is exactly what `addLying` already builds.
+
+### Bridges
+
+Eleven rope-and-plank spans between summits, 31–51 m, sag proportional to
+length, with the occasional missing board. They are genuinely walkable:
+`surfaceHeight` projects your position onto the span and evaluates the same
+catenary the planks are built from, so the floor you stand on and the floor
+you see are one equation rather than two that have to be kept in agreement.
+
 ### Paths
 
 Trails are grown by a walker that steers toward its destination while
@@ -491,7 +592,7 @@ landscape unit-testable.
 ## Tests
 
 ```bash
-npm run test:unit    # 78 tests, pure maths, a few seconds
+npm run test:unit    # 84 tests, pure maths, a few seconds
 npm run test:e2e     # 63 tests driving the real game in a headless browser
 npm test             # unit + build + e2e
 ```

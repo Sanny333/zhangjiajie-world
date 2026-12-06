@@ -562,4 +562,34 @@ export const SPECIES = {
     },
     foliage: { tile: TILE.TWIGS, size: 0.12, perTip: 1, fromLevel: 3, droop: 0.1, along: [0.5, 1.0] },
   },
+
+  /**
+   * A bamboo culm. Almost no taper and almost no branching: the whole
+   * silhouette is a tall straight pole carrying its leaves in the top
+   * third, which is what makes a grove of them read as a grove rather
+   * than as thin trees.
+   */
+  bamboo: {
+    id: 'bamboo',
+    bark: TILE.BARK_PALE,
+    barkColor: 0xa8c169,
+    leafColor: 0x82bb4e,
+    // radius is a fraction of height, so at a 17 m culm 0.0125 gave a pole
+    // 40 cm across. Real bamboo is nearer a tenth of that.
+    trunk: { height: 0.94, radius: 0.0042, taper: 0.95, curve: 0.22, segments: 16, sides: 7, lean: 0.07, flare: false },
+    branches: {
+      levels: 2,
+      counts: [6, 3],
+      start: 0.58,
+      angle: [1.24, 1.08],
+      lengthRatio: [0.17, 0.26],
+      radiusRatio: [0.26, 0.45],
+      droop: [0.26, 0.4],
+      upBias: [0.34, 0.14],
+      sides: [4, 3],
+      segments: [3, 3],
+      curve: 0.22,
+    },
+    foliage: { tile: TILE.LEAF_BAMBOO, size: 0.15, perTip: 6, fromLevel: 1, droop: 0.52, along: [0.18, 1.0] },
+  },
 };

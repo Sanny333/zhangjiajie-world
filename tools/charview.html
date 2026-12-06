@@ -141,13 +141,16 @@ function frame(ms) {
   // During a dash the blade is drawn into the hand, as the controller does.
   if (dashT > 0) {
     const wield =
-      THREE.MathUtils.smoothstep(dashT, 0, 0.24) *
-      (1 - THREE.MathUtils.smoothstep(dashT, 0.62, 1));
+      THREE.MathUtils.smoothstep(dashT, 0, 0.16) *
+      (1 - THREE.MathUtils.smoothstep(dashT, 0.72, 1));
+    const pierce =
+      THREE.MathUtils.smoothstep(dashT, 0.16, 0.38) *
+      (1 - THREE.MathUtils.smoothstep(dashT, 0.52, 0.8));
     if (wield > 0.001) {
       const lunge = new THREE.Vector3(0, 0, 1).applyQuaternion(character.root.quaternion);
       character.armR.wrist.updateMatrixWorld();
       v.setFromMatrixPosition(character.armR.wrist.matrixWorld);
-      v.addScaledVector(lunge, 0.19);
+      v.addScaledVector(lunge, 0.19 + pierce * 0.46);
       sword.root.position.lerp(v, wield);
       sword.root.quaternion.slerp(
         new THREE.Quaternion().setFromUnitVectors(BLADE_Z, lunge), wield

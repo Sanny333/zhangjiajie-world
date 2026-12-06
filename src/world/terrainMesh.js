@@ -52,7 +52,7 @@ export function buildTerrain(world, trails, { size = 3600, segments = 576, chunk
     map: getTextures().ground,
     fog: true,
   });
-  applyGroundDetail(material, trails);
+  applyGroundDetail(material, trails, world);
 
   let triangleCount = 0;
   for (let cz = 0; cz < chunks; cz++) {
@@ -203,8 +203,9 @@ function buildChunk(world, biome, originX, originZ, size, segments) {
  * vertices are six metres apart, so they are painted from the trail distance
  * field: bare earth along the centre line, trampled ground either side.
  */
-function applyGroundDetail(material, trails) {
+function applyGroundDetail(material, trails, world) {
   const mask = makeTrailTexture(trails);
+  const region = makeBiomeTexture(world);
 
   material.onBeforeCompile = (shader) => {
     // Keep a handle so the running game can inspect and tweak these.
@@ -219,6 +220,15 @@ function applyGroundDetail(material, trails) {
     shader.uniforms.uEdge = { value: new THREE.Color(0xcfc2a0) };
     // Scales the whole path effect. Only ever anything but 1 in a test.
     shader.uniforms.uTrailStrength = { value: 1 };
+    // Region field: red burnt, green bamboo litter, blue heath. Forest is
+    // the absence of all three.
+    shader.uniforms.uRegion = { value: region.texture };
+    shader.uniforms.uRegionOrigin = { value: region.origin };
+    shader.uniforms.uRegionSpan = { value: region.span };
+    shader.uniforms.uBurnt = { value: new THREE.Color(0xd9c49a) };
+    shader.uniforms.uBurntAsh = { value: new THREE.Color(0x6f6659) };
+    shader.uniforms.uLitter = { value: new THREE.Color(0x8c9150) };
+    shader.uniforms.uHeath = { value: new THREE.Color(0x9c9a63) };
 
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vGroundPos;')
@@ -239,7 +249,14 @@ function applyGroundDetail(material, trails) {
         uniform vec3 uDirt;
         uniform vec3 uDirtDark;
         uniform vec3 uEdge;
-        uniform float uTrailStrength;`
+        uniform float uTrailStrength;
+        uniform sampler2D uRegion;
+        uniform float uRegionOrigin;
+        uniform float uRegionSpan;
+        uniform vec3 uBurnt;
+        uniform vec3 uBurntAsh;
+        uniform vec3 uLitter;
+        uniform vec3 uHeath;`
       )
       .replace(
         '#include <map_fragment>',
@@ -249,6 +266,31 @@ function applyGroundDetail(material, trails) {
           // tiling of the close-up detail.
           vec3 macro = texture2D(map, vGroundPos.xz / 53.0).rgb;
           diffuseColor.rgb *= mix(vec3(1.0), macro * 1.22, 0.55);
+          vec3 grit0 = texture2D(uPath, vGroundPos.xz * 0.22).rgb;
+
+          // Region colour goes on before the paths, so a trail still reads
+          // as a trail wherever it crosses.
+          vec2 ruv = (vGroundPos.xz - uRegionOrigin) / uRegionSpan;
+          vec3 reg = texture2D(uRegion, ruv).rgb;
+          {
+            // Remap each weight so the middle of a region commits fully to
+            // its own ground and only the borders blend. Mixing by the raw
+            // weight washes every region toward forest, because a weight of
+            // 0.45 is enough to be the dominant claim but not enough to
+            // look like anything.
+            float wBurnt = smoothstep(0.22, 0.66, reg.r);
+            float wLitter = smoothstep(0.24, 0.68, reg.g);
+            float wHeath = smoothstep(0.26, 0.72, reg.b);
+
+            // Burnt ground is dry sand streaked with ash: the one surface
+            // here that should not read as soil at all.
+            float ashy = smoothstep(0.35, 0.75, macro.g);
+            vec3 burnt = mix(uBurnt, uBurntAsh, ashy * 0.72);
+            burnt *= (grit0 * 0.6 + 0.78);
+            diffuseColor.rgb = mix(diffuseColor.rgb, burnt, wBurnt);
+            diffuseColor.rgb = mix(diffuseColor.rgb, uLitter * (macro.r * 0.5 + 0.78), wLitter * 0.85);
+            diffuseColor.rgb = mix(diffuseColor.rgb, uHeath * (macro.b * 0.45 + 0.82), wHeath * 0.8);
+          }
 
           vec2 tuv = (vGroundPos.xz - uTrailOrigin) / uTrailSpan;
           float prox = texture2D(uTrail, tuv).r;
@@ -279,8 +321,26 @@ function applyGroundDetail(material, trails) {
   };
   material.customProgramCacheKey = () => 'ground-detail';
   // Kept so the visual checks can prove the injected code is actually live.
-  material.userData.groundDetail = { mask };
+  material.userData.groundDetail = { mask, region };
   return material;
+}
+
+/**
+ * The region field, uploaded as a texture.
+ *
+ * Coarse on purpose: the biome noise has features hundreds of metres wide,
+ * so seven metres a texel already resolves it far better than it needs, and
+ * the bilinear filter gives the borders their softness for free.
+ */
+function makeBiomeTexture(world, size = 512, origin = -1800, span = 3600) {
+  const baked = world.biomes.bake(size, origin, span);
+  const tex = new THREE.DataTexture(baked.data, size, size, THREE.RGBAFormat, THREE.UnsignedByteType);
+  tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.generateMipmaps = false;
+  tex.needsUpdate = true;
+  return { texture: tex, origin, span };
 }
 
 /**

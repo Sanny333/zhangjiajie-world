@@ -328,6 +328,90 @@ export function makeRingTexture(size = 256) {
 let cache = null;
 
 /** All shared textures, built once. */
+/**
+ * Weathered dressed stone, for the ruins.
+ *
+ * Drawn pale. It is multiplied by the material colour and again by a
+ * per-block vertex tint, so anything authored at a realistic mid-grey
+ * compounds down into mud — the same reason the foliage atlas is pale.
+ */
+export function makeStoneTexture(size = 512) {
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  const g = c.getContext('2d');
+  let seed = 0x5eed;
+  const rand = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+
+  g.fillStyle = '#d8d4cb';
+  g.fillRect(0, 0, size, size);
+
+  // Grain: thousands of small specks, two sizes, so it reads as granite
+  // rather than as noise.
+  for (let i = 0; i < size * 26; i++) {
+    const v = 150 + rand() * 105;
+    const a = 0.1 + rand() * 0.22;
+    g.fillStyle = `rgba(${v | 0},${(v * 0.98) | 0},${(v * 0.92) | 0},${a})`;
+    const r = rand() < 0.86 ? 1 : 2;
+    g.fillRect(rand() * size, rand() * size, r, r);
+  }
+
+  // Broad blotching: damp patches and old staining.
+  for (let i = 0; i < 70; i++) {
+    const x = rand() * size;
+    const y = rand() * size;
+    const r = 16 + rand() * 74;
+    const grad = g.createRadialGradient(x, y, 0, x, y, r);
+    const warm = rand() < 0.45;
+    const col = warm ? '168,156,130' : '140,146,138';
+    grad.addColorStop(0, `rgba(${col},${0.06 + rand() * 0.12})`);
+    grad.addColorStop(1, `rgba(${col},0)`);
+    g.fillStyle = grad;
+    g.beginPath();
+    g.arc(x, y, r, 0, Math.PI * 2);
+    g.fill();
+  }
+
+  // Hairline cracks, each wandering rather than straight.
+  g.lineCap = 'round';
+  for (let i = 0; i < 34; i++) {
+    let x = rand() * size;
+    let y = rand() * size;
+    let a = rand() * Math.PI * 2;
+    g.strokeStyle = `rgba(112,110,104,${0.1 + rand() * 0.2})`;
+    g.lineWidth = 0.6 + rand() * 1.1;
+    g.beginPath();
+    g.moveTo(x, y);
+    const steps = 6 + (rand() * 12) | 0;
+    for (let k = 0; k < steps; k++) {
+      a += (rand() - 0.5) * 0.9;
+      x += Math.cos(a) * (3 + rand() * 9);
+      y += Math.sin(a) * (3 + rand() * 9);
+      g.lineTo(x, y);
+    }
+    g.stroke();
+  }
+
+  // Lichen: pale green-grey rosettes, mostly small.
+  for (let i = 0; i < 120; i++) {
+    const x = rand() * size;
+    const y = rand() * size;
+    const r = 2 + rand() * rand() * 13;
+    g.fillStyle = `rgba(${(150 + rand() * 30) | 0},${(162 + rand() * 28) | 0},${(126 + rand() * 24) | 0},${0.08 + rand() * 0.17})`;
+    g.beginPath();
+    g.arc(x, y, r, 0, Math.PI * 2);
+    g.fill();
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
 export function getTextures() {
   if (cache) return cache;
   cache = {
@@ -341,6 +425,7 @@ export function getTextures() {
     ring: makeRingTexture(),
     ground: makeGroundTexture(),
     path: makePathTexture(),
+    stone: makeStoneTexture(),
   };
   return cache;
 }
