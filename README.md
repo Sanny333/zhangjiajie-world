@@ -344,10 +344,24 @@ near the player and sit still between hops.
 ### The character and the sword
 
 Both are built from primitives and animated procedurally — no skeletons, no
-clip data. The joint chain is hips → torso → head, with shoulder → elbow →
-wrist → hand and hip → knee → ankle → foot. The wrists and ankles matter more
-than they sound: without an ankle the foot is welded to the shin, so it can
-never plant, roll or toe off, and every gait reads as stilts.
+clip data. The joint chain is hips → spine → torso → neck → head, with
+shoulder → elbow → wrist → hand and hip → knee → ankle → foot. The extra
+links are not decoration. Without an ankle the foot is welded to the shin and
+can never plant, roll or toe off, so every gait reads as stilts; without a
+spine, every pelvic movement is transmitted straight to the head, which is
+half of what makes a walk waddle.
+
+**Which way is forward.** The controller sets the character's yaw to
+`atan2(velocity.x, velocity.z)`, so in the character's root frame **+Z is the
+direction of travel** and -Z is the back the camera normally looks at. The
+body mesh is authored the other way round — facing -Z, the usual convention
+for a model file — and a single `body` group carries the half turn that
+reconciles the two. Everything inside `character.js` is therefore in body
+space, where -Z is the front and a forward lean is a *negative* rotation
+about X. Offsets computed outside the class, like the sheathed sword's, are
+in root space, where +Z is forward. Getting this backwards puts the face on
+the back of the head and leans a sprint the wrong way, and both mistakes look
+plausible until you see the character from behind.
 
 Robe geometry is split at the waist — the skirt hangs off the hips and the
 bodice off the torso — so the upper body can turn and lean independently of
@@ -365,6 +379,12 @@ legs is then *shown by the cloth* rather than in spite of it. It is not a
 cloth simulation — no relaxation, no ring-to-ring collision — but it is
 stable, costs about four thousand cheap iterations a frame, and never
 tangles.
+
+The sash sits on the *spine*, not the hips. The bodice hangs off the torso,
+so when the body leans, anything belted to the pelvis shears through it —
+and no amount of extra radius fixes that, it only moves the failure to a
+steeper lean. Sharing a joint, the two bend together and the seam cannot
+open.
 
 Sashes, sleeve cuffs and hair are travelling-wave ribbons. Each takes an
 explicit width axis: cloth hanging straight down leaves the frame's cross

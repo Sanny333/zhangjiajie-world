@@ -23,14 +23,14 @@ import * as THREE from 'three';
 const { clamp, lerp } = THREE.MathUtils;
 const TAU = Math.PI * 2;
 
-const ROWS = 12;
+const ROWS = 15;
 const COLS = 30;
 
 /** Resting silhouette: waist down to the hem, flaring as it falls. */
 function restRing(t) {
   return {
-    y: lerp(1.085, 0.575, t),
-    r: 0.221 + 0.079 * (0.32 * t + 0.68 * t * t),
+    y: lerp(1.085, 0.655, t),
+    r: 0.214 + 0.052 * (0.32 * t + 0.68 * t * t),
   };
 }
 
@@ -99,6 +99,16 @@ export class Skirt {
     // Scratch: six spheres per leg, (x, y, z, radius).
     this._samples = [new Float32Array(24), new Float32Array(24)];
     this._sway = new THREE.Vector3();
+    /**
+     * Per-ring horizontal lag, (x, z) each.
+     *
+     * Each ring chases the one above it rather than all of them tracking the
+     * body together, which is the difference between cloth and a traffic
+     * cone: the displacement arrives at the hem a beat after the waist, so
+     * the skirt trails, overshoots, and settles.
+     */
+    this._lag = new Float32Array(ROWS * 2);
+    this._flare = 0;
     this._p = new THREE.Vector3();
     /** Hem positions, so trim and panels can follow the deformed edge. */
     this.hem = [];
@@ -175,11 +185,27 @@ export class Skirt {
     this._sampleLeg(s.legL, this._samples[0]);
     this._sampleLeg(s.legR, this._samples[1]);
 
-    // The hem lags the body. Local forward is -Z, so motion pushes cloth
-    // toward +Z; in the water it billows rather than streams.
-    const drift = s.swimming ? 0.04 : Math.min(1, s.speed / 11) * 0.085;
-    this._sway.z += (drift - this._sway.z) * Math.min(1, dt * 4.5);
-    this._sway.x += (Math.sin(s.time * 0.9) * 0.012 - this._sway.x) * Math.min(1, dt * 3);
+    // Body space: -Z is the front, so travelling forward drags the cloth
+    // toward +Z. In water it billows rather than streams.
+    const pace = s.swimming ? 0.25 : Math.min(1, s.speed / 11);
+    const drift = s.swimming ? 0.05 : pace * 0.1;
+    this._sway.z += (drift - this._sway.z) * Math.min(1, dt * 5);
+    this._sway.x += (Math.sin(s.time * 0.9) * 0.016 - this._sway.x) * Math.min(1, dt * 3);
+
+    // Moving opens the skirt a little, as air gets under it.
+    this._flare += (pace * 0.045 - this._flare) * Math.min(1, dt * 3);
+
+    // Walk the lag down the rings. Lower rings chase more slowly, so the
+    // displacement travels down the cloth instead of arriving everywhere at
+    // once.
+    const lag = this._lag;
+    lag[0] = this._sway.x;
+    lag[1] = this._sway.z;
+    for (let i = 1; i < ROWS; i++) {
+      const k = Math.min(1, dt * (13 - i * 0.62));
+      lag[i * 2] += (lag[(i - 1) * 2] - lag[i * 2]) * k;
+      lag[i * 2 + 1] += (lag[(i - 1) * 2 + 1] - lag[i * 2 + 1]) * k;
+    }
 
     const pos = this.positions;
     const wind = s.time * 1.7;
@@ -221,24 +247,32 @@ export class Skirt {
             const spread = sr * 2.3;
             if (lateral > spread) continue;
 
-            const side = 1 - lateral / spread;
+            // Smooth both falloffs: a linear one leaves a visible crease
+            // where the influence of a limb stops.
+            const lt = 1 - lateral / spread;
+            const side = lt * lt * (3 - 2 * lt);
+            const ft = 1 - dy / band;
+            const fall = ft * ft * (3 - 2 * ft);
             const reach = radial + sr * (0.55 + side * 0.9);
-            const fall = 1 - dy / band;
             const want = (reach - ring.r) * fall * side;
             if (want > push) push = want;
           }
         }
         push *= give2;
 
-        // Wind and a slow travelling fold, so the cloth is never dead still.
-        const fold = Math.sin(theta * 3 + wind) * 0.009 + Math.sin(theta * 5 - wind * 0.7) * 0.005;
+        // Folds travel down the cloth as well as around it, so the surface
+        // is never a dead lathe.
+        const fold =
+          Math.sin(theta * 3 + wind - t * 2.6) * 0.015 +
+          Math.sin(theta * 5 - wind * 0.7 + t * 1.8) * 0.008 +
+          Math.sin(theta * 8 + wind * 0.45) * 0.004;
 
-        const r = ring.r + push + fold * give;
+        const r = ring.r + push + (fold + this._flare) * give;
         const k = (i * COLS + j) * 3;
-        pos[k] = dx * r + this._sway.x * give2;
+        pos[k] = dx * r + lag[i * 2] * give2;
         // Cloth rides up where it is pushed out, and the back hem trails.
-        pos[k + 1] = localY - trainAt(theta, t) + push * 0.22;
-        pos[k + 2] = dz * r + this._sway.z * give2;
+        pos[k + 1] = localY - trainAt(theta, t) + push * 0.22 + fold * give * 0.5;
+        pos[k + 2] = dz * r + lag[i * 2 + 1] * give2;
 
         if (i === ROWS - 1) this.hem[j].set(pos[k], pos[k + 1], pos[k + 2]);
       }

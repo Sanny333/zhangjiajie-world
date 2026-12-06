@@ -15,6 +15,21 @@
  * The skirt is not geometry hung off the hips — it is rebuilt each frame
  * around the legs (see skirt.js), so a swinging knee pushes the cloth out
  * instead of passing through it.
+ *
+ * ## Which way is forward
+ *
+ * The controller sets the character's yaw to `atan2(velocity.x, velocity.z)`,
+ * so in the *root's* frame +Z is the direction of travel and -Z is the back
+ * the camera normally looks at.
+ *
+ * The body is authored the other way round — facing -Z, the usual convention
+ * for a model file — and `this.body` carries the half turn that reconciles
+ * the two. Everything below is therefore in body space, where **-Z is the
+ * front**: the face, the crossed collar and the knot are at -Z, the ponytail
+ * and the spine band at +Z, and a forward lean is a negative rotation about
+ * X. Nothing outside this class sees body space: the controller positions
+ * and orients `root`, and offsets it computes (the sheathed sword) are in
+ * root space, where +Z is forward.
  */
 
 import * as THREE from 'three';
@@ -101,12 +116,12 @@ function metal(color, opts = {}) {
 function bodiceProfile() {
   const rows = [
     [1.50, 0.158],
-    [1.44, 0.196],
-    [1.36, 0.214],
-    [1.26, 0.222],
-    [1.16, 0.226],
-    [1.08, 0.228],
-    [1.00, 0.231],
+    [1.44, 0.194],
+    [1.36, 0.211],
+    [1.26, 0.218],
+    [1.16, 0.221],
+    [1.10, 0.222],
+    [1.045, 0.222],
   ];
   return rows.map(([y, r]) => new THREE.Vector2(r, y));
 }
@@ -115,6 +130,13 @@ export class Character {
   constructor() {
     this.root = new THREE.Group();
     this.root.name = 'character';
+
+    // The half turn between root space (+Z forward, set by the controller)
+    // and body space (-Z forward, how everything below is authored).
+    this.body = new THREE.Group();
+    this.body.name = 'body';
+    this.body.rotation.y = Math.PI;
+    this.root.add(this.body);
 
     const robeMat = silk(COLORS.robe, {
       emissive: new THREE.Color(0x1a2430),
@@ -144,7 +166,11 @@ export class Character {
     // --- hips ----------------------------------------------------------
     this.hips = new THREE.Group();
     this.hips.position.y = 0.92;
-    this.root.add(this.hips);
+    this.body.add(this.hips);
+
+    this.spine = new THREE.Group();
+    this.spine.position.y = 0.05;
+    this.hips.add(this.spine);
 
     this.skirtCloth = new Skirt(skirtMat, { thigh: THIGH, shin: SHIN });
     this.hips.add(this.skirtCloth.mesh);
@@ -152,44 +178,40 @@ export class Character {
     // A short over-robe at the hip, rigid, for the layered silhouette. It
     // sits well clear of the knees so it never needs to deform.
     const overGeo = new THREE.LatheGeometry(
-      [[0.212, 1.005], [0.238, 0.945], [0.254, 0.875], [0.258, 0.83]].map(([r, y]) => new THREE.Vector2(r, y)),
+      [[0.212, 1.005], [0.234, 0.96], [0.248, 0.915], [0.252, 0.885]].map(([r, y]) => new THREE.Vector2(r, y)),
       26
     );
     overGeo.translate(0, -0.92, 0);
     this.hips.add(new THREE.Mesh(overGeo, innerMat));
 
-    const overHem = new THREE.Mesh(new THREE.TorusGeometry(0.258, 0.011, 6, 28), trimMat);
+    const overHem = new THREE.Mesh(new THREE.TorusGeometry(0.252, 0.011, 6, 28), trimMat);
     overHem.rotation.x = Math.PI / 2;
-    overHem.position.y = 0.83 - 0.92;
+    overHem.position.y = 0.885 - 0.92;
     this.hips.add(overHem);
 
     // --- sash ----------------------------------------------------------
-    const belt = new THREE.Mesh(new THREE.CylinderGeometry(0.247, 0.251, 0.14, 28, 1, true), sashMat);
-    belt.position.y = 1.05 - 0.92;
-    this.hips.add(belt);
+    const belt = new THREE.Mesh(new THREE.CylinderGeometry(0.248, 0.252, 0.135, 28, 1, true), sashMat);
+    belt.position.y = 1.05 - 0.97;
+    this.spine.add(belt);
 
-    const beltEdge = new THREE.Mesh(new THREE.TorusGeometry(0.2555, 0.012, 8, 28), trimMat);
+    const beltEdge = new THREE.Mesh(new THREE.TorusGeometry(0.2565, 0.012, 8, 28), trimMat);
     beltEdge.rotation.x = Math.PI / 2;
-    beltEdge.position.y = 0.976 - 0.92;
-    this.hips.add(beltEdge);
+    beltEdge.position.y = 0.978 - 0.97;
+    this.spine.add(beltEdge);
 
     // The knot sits at the front — local forward is -Z — and the sword rides
     // the back, so the two sides read differently at a glance.
     const knot = new THREE.Mesh(new THREE.TorusKnotGeometry(0.034, 0.013, 48, 6, 2, 3), sashMat);
-    knot.position.set(0, 1.04 - 0.92, -0.252);
+    knot.position.set(0, 1.04 - 0.97, -0.253);
     knot.rotation.x = Math.PI / 2;
-    this.hips.add(knot);
+    this.spine.add(knot);
 
     const clasp = new THREE.Mesh(new THREE.SphereGeometry(0.026, 10, 8), goldMat);
     clasp.scale.set(1, 1.4, 0.6);
-    clasp.position.set(0, 1.1 - 0.92, -0.248);
-    this.hips.add(clasp);
+    clasp.position.set(0, 1.1 - 0.97, -0.249);
+    this.spine.add(clasp);
 
-    // --- spine, torso --------------------------------------------------
-    this.spine = new THREE.Group();
-    this.spine.position.y = 0.05;
-    this.hips.add(this.spine);
-
+    // --- torso ---------------------------------------------------------
     this.torso = new THREE.Group();
     this.torso.position.y = 0.05;
     this.spine.add(this.torso);
@@ -272,20 +294,20 @@ export class Character {
         waveFreq: 4.2, waveSpeed: sp, twist: 0.5, taper: 0.5,
         widthDir: new THREE.Vector3(1, 0, 0),
       });
-      tail.anchor = new THREE.Vector3(x, 1.02 - 0.92, -0.25);
+      tail.anchor = new THREE.Vector3(x, 1.02 - 0.97, -0.251);
       this.knotTails.push(tail);
-      this.hips.add(tail.mesh);
+      this.spine.add(tail.mesh);
     }
 
     // taper near zero: a hanging sleeve stays wide all the way down, unlike
     // a sash, which narrows to a point.
     this.sleeveL = new Ribbon({
-      segments: 12, length: 0.4, width: 0.22, color: COLORS.robe,
+      segments: 12, length: 0.34, width: 0.17, color: COLORS.robe,
       waveFreq: 3.0, waveSpeed: 2.8, taper: 0.28, twist: 0.35,
       widthDir: new THREE.Vector3(1, 0, 0),
     });
     this.sleeveR = new Ribbon({
-      segments: 12, length: 0.4, width: 0.22, color: COLORS.robe,
+      segments: 12, length: 0.34, width: 0.17, color: COLORS.robe,
       waveFreq: 3.0, waveSpeed: 3.0, taper: 0.28, twist: 0.35,
       widthDir: new THREE.Vector3(1, 0, 0),
     });
@@ -428,16 +450,16 @@ export class Character {
     shoulder.add(elbow);
 
     // A wide, flaring sleeve — the silhouette that reads as "immortal".
-    const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.165, 0.34, 16, 1, true), robeMat);
+    const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.124, 0.32, 16, 1, true), robeMat);
     sleeve.position.y = -0.17;
     elbow.add(sleeve);
 
-    const sleeveIn = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.158, 0.1, 16, 1, true), innerMat);
-    sleeveIn.position.y = -0.315;
+    const sleeveIn = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.118, 0.09, 16, 1, true), innerMat);
+    sleeveIn.position.y = -0.3;
     elbow.add(sleeveIn);
 
-    const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.162, 0.17, 0.048, 16, 1, true), trimMat);
-    cuff.position.y = -0.352;
+    const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.122, 0.129, 0.044, 16, 1, true), trimMat);
+    cuff.position.y = -0.338;
     elbow.add(cuff);
 
     const wrist = new THREE.Group();
@@ -568,9 +590,9 @@ export class Character {
 
     // Sleeves hang from the cuff in the forearm's own frame, so they swing
     // with the arm rather than with the body.
-    this._flow.set(0, -1, 0).lerp(this._v.set(0, -0.25, 1), streaming * 0.7).normalize();
-    this.sleeveL.update(time * 1.11, this._v.set(0, -0.35, 0), this._flow, amp * 0.85, 1 + streaming * 0.55);
-    this.sleeveR.update(time * 0.95, this._v.set(0, -0.35, 0), this._flow, amp * 0.85, 1 + streaming * 0.55);
+    this._flow.set(0, -1, 0).lerp(this._v.set(0, -0.1, 1), streaming * 0.5).normalize();
+    this.sleeveL.update(time * 1.11, this._v.set(0, -0.32, 0), this._flow, amp * 0.6, 1 + streaming * 0.28);
+    this.sleeveR.update(time * 0.95, this._v.set(0, -0.32, 0), this._flow, amp * 0.6, 1 + streaming * 0.28);
 
     this._updateHair(s, time, dt, streaming);
   }
@@ -705,11 +727,11 @@ export class Character {
     // would tip the chest away from the direction of travel. The lean is
     // split between the two spine joints so the back curves instead of
     // hinging at one point.
-    this.spine.rotation.x = -lerp(0.012, 0.13, run) - crouch * 0.45;
+    this.spine.rotation.x = -lerp(0.012, 0.17, run) - crouch * 0.45;
     this.spine.rotation.z = Math.cos(p) * list * 0.75;
     this.spine.rotation.y = -this.hips.rotation.y * 1.35;
 
-    this.torso.rotation.x = -lerp(0.02, 0.2, run) - crouch * 0.7;
+    this.torso.rotation.x = -lerp(0.02, 0.24, run) - crouch * 0.7;
     this.torso.rotation.z = Math.cos(p) * list * 0.3;
     this.torso.rotation.y = -swing * (0.03 + run * 0.05) * move + Math.sin(time * 0.55) * 0.03 * (1 - move);
 

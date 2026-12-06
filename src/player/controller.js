@@ -553,16 +553,14 @@ export class PlayerController {
     // Sheathed: slung across the back, hilt above the right shoulder, blade
     // falling to the left hip.
     //
-    // The offset is expressed in the character's own frame and then carried
-    // through their world transform, so it rides the body however it is
-    // oriented — upright on land, prone in the water. It used to sit at
-    // z = -0.42, and local forward is -Z, so it was hanging across the
-    // *chest*: upright that read as an over-the-shoulder carry, but laid
-    // out to swim it ran straight through the body.
+    // This offset is in the character's ROOT frame, where +Z is the heading
+    // — facing is atan2(velocity.x, velocity.z) — so the back is -Z. (The
+    // body mesh inside is authored facing -Z and carries a half turn of its
+    // own; that does not apply here.)
     const bob = Math.sin(this.time * 1.6) * 0.02;
     c.root.updateMatrixWorld();
-    g.pos.set(-0.19, 1.3 + bob, 0.23).applyMatrix4(c.root.matrixWorld);
-    this._v2.set(0.38, -0.86, 0.34 + Math.sin(this.time * 0.9) * 0.03).normalize();
+    g.pos.set(0.19, 1.3 + bob, -0.23).applyMatrix4(c.root.matrixWorld);
+    this._v2.set(-0.38, -0.86, -0.34 - Math.sin(this.time * 0.9) * 0.03).normalize();
     this._qb.setFromUnitVectors(BLADE_AXIS, this._v2);
     g.quat.copy(c.root.quaternion).multiply(this._qb);
 
