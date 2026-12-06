@@ -24,6 +24,8 @@ import {
 } from './physics.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
+/** The blade geometry runs along +Z from the guard, tip forward. */
+const BLADE_AXIS = new THREE.Vector3(0, 0, 1);
 
 export const MODE = { GROUND: 'ground', FLYING: 'flying', SWIMMING: 'swimming' };
 
@@ -548,17 +550,20 @@ export class PlayerController {
 
     // --- sword pose: lerp between "at the back" and "underfoot" -----
     const g = this._swordGround;
-    // Sheathed: drifting at the shoulder, angled back across the spine and
-    // kept clear of the head so it never cuts across the silhouette.
+    // Sheathed: slung across the back, hilt above the right shoulder, blade
+    // falling to the left hip.
     //
     // The offset is expressed in the character's own frame and then carried
     // through their world transform, so it rides the body however it is
-    // oriented — upright on land, prone in the water.
-    const bob = Math.sin(this.time * 1.6) * 0.045;
+    // oriented — upright on land, prone in the water. It used to sit at
+    // z = -0.42, and local forward is -Z, so it was hanging across the
+    // *chest*: upright that read as an over-the-shoulder carry, but laid
+    // out to swim it ran straight through the body.
+    const bob = Math.sin(this.time * 1.6) * 0.02;
     c.root.updateMatrixWorld();
-    g.pos.set(-0.52, 1.06 + bob, -0.42).applyMatrix4(c.root.matrixWorld);
-    this._euler.set(-0.72, 0.55, Math.sin(this.time * 0.9) * 0.07, 'YXZ');
-    this._qb.setFromEuler(this._euler);
+    g.pos.set(-0.19, 1.3 + bob, 0.23).applyMatrix4(c.root.matrixWorld);
+    this._v2.set(0.38, -0.86, 0.34 + Math.sin(this.time * 0.9) * 0.03).normalize();
+    this._qb.setFromUnitVectors(BLADE_AXIS, this._v2);
     g.quat.copy(c.root.quaternion).multiply(this._qb);
 
     // Riding: level under the feet, nose along the heading, rolled into turns.

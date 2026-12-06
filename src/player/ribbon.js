@@ -18,6 +18,7 @@ export class Ribbon {
     taper = 0.55,
     twist = 0.85,
     widthDir = null,
+    cross = false,
   } = {}) {
     this.segments = segments;
     this.length = length;
@@ -36,32 +37,52 @@ export class Ribbon {
      * they read as a hoop rather than as separate panels.
      */
     this.widthDir = widthDir ? widthDir.clone().normalize() : null;
+    /**
+     * Build a second strip rolled a quarter turn about the flow axis.
+     *
+     * A single strip is a flat plane: edge-on it vanishes, and face-on it
+     * reads as cardboard. Hair in particular needs to look like it has a
+     * thickness from every angle, and two crossed strips cost one extra
+     * quad row to get it — the same trick the foliage cards use.
+     */
+    this.cross = cross;
+    this.planes = cross ? 2 : 1;
 
     const n = segments + 1;
-    const positions = new Float32Array(n * 2 * 3);
-    const colors = new Float32Array(n * 2 * 3);
+    const planes = this.planes;
+    const positions = new Float32Array(n * 2 * planes * 3);
+    const colors = new Float32Array(n * 2 * planes * 3);
     const c = new THREE.Color(color);
-    for (let i = 0; i < n; i++) {
-      // Slightly darker toward the tip reads as depth without lighting.
-      const k = 1 - (i / segments) * 0.35;
-      for (const j of [0, 1]) {
-        const idx = (i * 2 + j) * 3;
-        colors[idx] = c.r * k;
-        colors[idx + 1] = c.g * k;
-        colors[idx + 2] = c.b * k;
+    for (let pl = 0; pl < planes; pl++) {
+      const base = pl * n * 2;
+      // The crossed strip sits slightly darker so the two never read as one
+      // flat surface when they happen to line up.
+      const planeShade = pl === 0 ? 1 : 0.86;
+      for (let i = 0; i < n; i++) {
+        // Slightly darker toward the tip reads as depth without lighting.
+        const k = (1 - (i / segments) * 0.35) * planeShade;
+        for (const j of [0, 1]) {
+          const idx = (base + i * 2 + j) * 3;
+          colors[idx] = c.r * k;
+          colors[idx + 1] = c.g * k;
+          colors[idx + 2] = c.b * k;
+        }
       }
     }
 
-    const indices = new Uint16Array(segments * 6);
+    const indices = new Uint16Array(segments * 6 * planes);
     let k = 0;
-    for (let i = 0; i < segments; i++) {
-      const a = i * 2;
-      indices[k++] = a;
-      indices[k++] = a + 1;
-      indices[k++] = a + 3;
-      indices[k++] = a;
-      indices[k++] = a + 3;
-      indices[k++] = a + 2;
+    for (let pl = 0; pl < planes; pl++) {
+      const base = pl * n * 2;
+      for (let i = 0; i < segments; i++) {
+        const a = base + i * 2;
+        indices[k++] = a;
+        indices[k++] = a + 1;
+        indices[k++] = a + 3;
+        indices[k++] = a;
+        indices[k++] = a + 3;
+        indices[k++] = a + 2;
+      }
     }
 
     const geo = new THREE.BufferGeometry();
@@ -125,6 +146,7 @@ export class Ribbon {
     const pos = this.geometry.attributes.position.array;
     const n = this.segments + 1;
     const len = this.length * stretch;
+    const planes = this.planes;
 
     for (let i = 0; i < n; i++) {
       const u = i / this.segments;
@@ -139,19 +161,24 @@ export class Ribbon {
 
       // Twist the strip so it catches the light like real silk.
       const twist = Math.sin(u * this.twistFreq - t * 2.3) * this.twist;
-      this._w
-        .copy(this._right)
-        .multiplyScalar(Math.cos(twist))
-        .addScaledVector(this._up, Math.sin(twist))
-        .multiplyScalar(this.width * 0.5 * (1 - u * this.taper));
+      const half = this.width * 0.5 * (1 - u * this.taper);
 
-      const i0 = i * 2 * 3;
-      pos[i0] = this._p.x - this._w.x;
-      pos[i0 + 1] = this._p.y - this._w.y;
-      pos[i0 + 2] = this._p.z - this._w.z;
-      pos[i0 + 3] = this._p.x + this._w.x;
-      pos[i0 + 4] = this._p.y + this._w.y;
-      pos[i0 + 5] = this._p.z + this._w.z;
+      for (let pl = 0; pl < planes; pl++) {
+        const roll = twist + pl * Math.PI * 0.5;
+        this._w
+          .copy(this._right)
+          .multiplyScalar(Math.cos(roll))
+          .addScaledVector(this._up, Math.sin(roll))
+          .multiplyScalar(half);
+
+        const i0 = (pl * n + i) * 2 * 3;
+        pos[i0] = this._p.x - this._w.x;
+        pos[i0 + 1] = this._p.y - this._w.y;
+        pos[i0 + 2] = this._p.z - this._w.z;
+        pos[i0 + 3] = this._p.x + this._w.x;
+        pos[i0 + 4] = this._p.y + this._w.y;
+        pos[i0 + 5] = this._p.z + this._w.z;
+      }
     }
 
     this.geometry.attributes.position.needsUpdate = true;

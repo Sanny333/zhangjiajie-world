@@ -35,6 +35,9 @@ You can **walk** it, **swim** its lakes, or **summon a sword and fly** (御剑�
 ![the character](docs/screens/character.png)
 *Layered silk, a crossed collar, hanging sleeves and a fullered blade.*
 
+![the character from behind](docs/screens/character-back.png)
+*And from behind: the bound tail, the brocade spine band, the sword slung across the back.*
+
 ![sprinting](docs/screens/sprint-pose.png)
 *A sprint: stride lengthens with speed, and the knee folds through mid-swing.*
 
@@ -348,8 +351,31 @@ never plant, roll or toe off, and every gait reads as stilts.
 
 Robe geometry is split at the waist — the skirt hangs off the hips and the
 bodice off the torso — so the upper body can turn and lean independently of
-the legs. Six silk panels hang from the hem, two more from the sleeve cuffs,
-and all of them are travelling-wave ribbons rebuilt each frame.
+the legs.
+
+**The skirt is rebuilt around the legs every frame** (`skirt.js`). A rigid
+lathe cannot work: the thigh is 0.46 m long and swings up to a radian off
+vertical at a sprint, putting the knee nearly 0.4 m from the hip joint — well
+outside any hem narrow enough to look like a robe. So the leg punched
+straight through the cloth and the character read as two pieces flying in
+loose formation. Instead each limb is sampled as a short chain of spheres and
+the cloth is pushed outward wherever one of them reaches past the resting
+silhouette, faded in from the waist so the top stays put. The movement of the
+legs is then *shown by the cloth* rather than in spite of it. It is not a
+cloth simulation — no relaxation, no ring-to-ring collision — but it is
+stable, costs about four thousand cheap iterations a frame, and never
+tangles.
+
+Sashes, sleeve cuffs and hair are travelling-wave ribbons. Each takes an
+explicit width axis: cloth hanging straight down leaves the frame's cross
+product undefined, so panels around a hem each picked their own facing and
+together read as a hoop. Hair strands are built as two strips crossed at a
+quarter turn — a single strip is a flat plane that vanishes edge-on and reads
+as cardboard face-on, the same reason the foliage uses crossed cards.
+
+Robes are textured from a procedurally drawn silk (`fabric.js`): a twill
+weave, faint cloud scrolls, and a bump map so the weave catches light rather
+than just being visible.
 
 **Stride length grows with speed.** It used to be a constant 1.9 m, which at
 the 14.5 m/s sprint meant seven and a half leg cycles a second: the legs
@@ -357,6 +383,23 @@ became a blur and the gait read as panic rather than speed. Knee flex is
 keyed to `cos(phase)` so the fold peaks at mid-swing and is gone by the time
 the thigh reaches forward — a runner reaches for the ground with a straight
 shin.
+
+**The legs adduct.** Real feet track close to the centre line: the body
+vaults over the planted foot and the swing leg passes inside it. Holding the
+legs a fixed hip-width apart is the single biggest cause of a waddle, and it
+is what the first version did.
+
+**The pelvis and the shoulders disagree.** The pelvis lists toward the
+unsupported side and rotates with the swinging leg; the spine gives most of
+that straight back, so the shoulders and head stay level. This is why the
+chain has a spine joint at all — with one rigid segment between pelvis and
+shoulders, every pelvic movement is transmitted to the head, which is the
+other half of the waddle.
+
+**Shoulder travel is modest and the elbow carries the rest.** A sprinter's
+upper arm barely moves; the forearm drives, held near a right angle.
+Swinging the whole arm from the shoulder is what makes a run look like
+flapping — especially with a wide sleeve on the end of it.
 
 The breaststroke is built from four named beats — tuck, spread, snap, glide —
 rather than one sine wave. Driving all three joints off the same wave meant the
