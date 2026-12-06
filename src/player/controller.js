@@ -473,6 +473,24 @@ export class PlayerController {
   }
 
   /**
+   * How far the sword is drawn into the hand, 0..1.
+   *
+   * It snaps out fast and is put away over the recovery, so the blade is
+   * already committed by the time the body extends and is back on the
+   * shoulder before control returns.
+   */
+  wieldBlend() {
+    if (this.dashTimer < 0) return 0;
+    // Normalised progress, the same scale the pose envelopes use, so the
+    // blade is in the hand exactly while the body is driving it.
+    const u = this.dashTimer / DASH.duration;
+    return (
+      THREE.MathUtils.smoothstep(u, 0, 0.24) *
+      (1 - THREE.MathUtils.smoothstep(u, 0.62, 1))
+    );
+  }
+
+  /**
    * Throw a dash along the look direction.
    *
    * Returns false if it is on cooldown, already running, or the character is
@@ -581,15 +599,36 @@ export class PlayerController {
     this.sword.root.position.lerpVectors(g.pos, flyPos, k);
     this.sword.root.quaternion.copy(g.quat).slerp(this._qa, k);
     // Small and quiet at the back; it grows as it is summoned.
-    const scale = 0.78 + k * 1.05;
+    let scale = 0.78 + k * 1.05;
+
+    // --- dash: the blade comes off the back and into the hand ---------
+    // The dash is the sword attack, so it should be made with the sword.
+    // The blade leaves whatever it was doing — stowed across the back, or
+    // level underfoot — turns in the air, and drives out along the line of
+    // travel from the leading hand.
+    const wield = this.wieldBlend();
+    if (wield > 0.001) {
+      this._v3.setFromMatrixPosition(c.armR.wrist.matrixWorld);
+      // The root of the sword is its guard, so step along the blade to put
+      // the grip, not the crossguard, in the fist.
+      this._v3.addScaledVector(this.dashDir, 0.19);
+      this.sword.root.position.lerp(this._v3, wield);
+      this._qb.setFromUnitVectors(BLADE_AXIS, this.dashDir);
+      this.sword.root.quaternion.slerp(this._qb, wield);
+      scale = THREE.MathUtils.lerp(scale, 1.18, wield);
+    }
+
     this.sword.root.scale.setScalar(scale);
-    this.sword.update(this.time, this.charge, this.flySpeed);
+    this.sword.update(this.time, Math.max(this.charge, wield), this.flySpeed);
 
     // --- trail --------------------------------------------------------
     this.trail.update(
       this.sword.root.position,
       this.camera.position,
-      Math.max(0, this.charge - 0.15) * Math.min(1, 0.25 + this.flySpeed / 40)
+      Math.max(
+        Math.max(0, this.charge - 0.15) * Math.min(1, 0.25 + this.flySpeed / 40),
+        wield * 0.95
+      )
     );
 
     this.burst.update(dt);

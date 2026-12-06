@@ -106,9 +106,12 @@ Walk into a lake and you will swim. Under the surface you swim where you look;
 hold `C` to dive and `Space` to come back up. Press `F` in the water and the
 sword lifts you clear of it; fly into a lake and the water takes the blade back.
 
-The dash is a committed 22 m lunge on a six second cooldown. It is both the
-attack and the escape — there is no separate dodge — so spending it on one
-leaves you without the other.
+The dash is a committed 22 m lunge on a six second cooldown. **The blade
+comes off your back and into your hand for it** — it leaves whatever it was
+doing, stowed across the shoulder or level underfoot, turns in the air and
+drives out along the line of travel, then goes back. It is both the attack
+and the escape — there is no separate dodge — so spending it on one leaves
+you without the other.
 
 ---
 
@@ -420,6 +423,12 @@ other half of the waddle.
 upper arm barely moves; the forearm drives, held near a right angle.
 Swinging the whole arm from the shoulder is what makes a run look like
 flapping — especially with a wide sleeve on the end of it.
+
+Elbow flexion is a *positive* rotation about X: the forearm hangs along -Y
+and body-forward is -Z, so positive brings the hand forward and up, which is
+the way an elbow goes. Negative is hyperextension — the arms bending
+backwards at the elbow — and it is not obvious from any angle except the
+side.
 
 The breaststroke is built from four named beats — tuck, spread, snap, glide —
 rather than one sine wave. Driving all three joints off the same wave meant the

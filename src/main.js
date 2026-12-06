@@ -726,6 +726,7 @@ function installTestHooks() {
         driving: c.isDashing(),
         t: c.dashTimer,
         cooldown: c.dashCooldown,
+        wield: c.wieldBlend(),
         dir: { x: c.dashDir.x, y: c.dashDir.y, z: c.dashDir.z },
       };
     },

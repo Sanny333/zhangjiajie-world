@@ -328,7 +328,12 @@ export class Character {
         waveFreq: 2.4, waveSpeed: sp, twist: tw, twistFreq: 2.2, taper: 0.72,
         widthDir: new THREE.Vector3(1, 0, 0), cross: true,
       });
-      t.anchor = new THREE.Vector3(off, 0.185, 0.1);
+      // Anchors spread a little around the binding, and each lock leaves it
+      // on a slightly different line. All of them sharing one origin and one
+      // direction is what makes a tail read as a board stuck to the skull.
+      t.anchor = new THREE.Vector3(off, 0.185 - Math.abs(off) * 0.35, 0.1 - Math.abs(off) * 0.25);
+      t.fan = off * 2.6;
+      t.droop = -Math.abs(off) * 1.1;
       this.hairTails.push(t);
       this.head.add(t.mesh);
     }
@@ -606,7 +611,11 @@ export class Character {
   _updateHair(s, time, dt, streaming) {
     const swish = Math.sin(this.walkPhase) * this.moveBlend * 0.3;
     if (s.swimming) {
-      this._hairTarget.set(swish * 0.3, -0.32, 1.0);
+      // Prone, the body's own -Y runs from the head toward the feet, so that
+      // is where the tail should lie. Pointing it along the head's +Z sends
+      // it out of the dorsal side, which for a face-down swimmer is straight
+      // up out of the water and over the top of the head.
+      this._hairTarget.set(swish * 0.3, -1.0, 0.15);
     } else {
       const lift = streaming * streaming * 0.62;
       this._hairTarget.set(swish * 0.5, -1 + lift * 0.45, 0.38 + lift * 0.8);
@@ -614,6 +623,7 @@ export class Character {
     this._hairTarget.normalize();
 
     const rate = 5.5 + streaming * 3;
+
     this._hairFlow.x = approach(this._hairFlow.x, this._hairTarget.x, rate, dt);
     this._hairFlow.y = approach(this._hairFlow.y, this._hairTarget.y, rate, dt);
     this._hairFlow.z = approach(this._hairFlow.z, this._hairTarget.z, rate, dt);
@@ -622,7 +632,11 @@ export class Character {
     const hairAmp = 0.035 + streaming * 0.075 + Math.abs(swish) * 0.12;
     for (let i = 0; i < this.hairTails.length; i++) {
       const t = this.hairTails[i];
-      t.update(time * (1 + i * 0.13), t.anchor, this._flow, hairAmp * (1 - i * 0.14), 1 + streaming * 0.3);
+      this._v.copy(this._flow);
+      this._v.x += t.fan;
+      this._v.y += t.droop;
+      this._v.normalize();
+      t.update(time * (1 + i * 0.13), t.anchor, this._v, hairAmp * (1 - i * 0.14), 1 + streaming * 0.3);
     }
   }
 
@@ -705,10 +719,14 @@ export class Character {
     this.armR.shoulder.rotation.z = -lerp(0.145, 0.075, run) - idle;
     this.armL.shoulder.rotation.y = swing * 0.07 * move;
     this.armR.shoulder.rotation.y = swing * 0.07 * move;
-    this.armL.elbow.rotation.x = -(bend + Math.max(0, -swing) * (0.18 + run * 0.2) * move);
-    this.armR.elbow.rotation.x = -(bend + Math.max(0, swing) * (0.18 + run * 0.2) * move);
-    this.armL.wrist.rotation.x = -0.1 - run * 0.1;
-    this.armR.wrist.rotation.x = -0.1 - run * 0.1;
+    // Positive is flexion. The forearm hangs along -Y and body-forward is
+    // -Z, so a positive rotation about X brings the hand forward and up,
+    // which is the way an elbow actually goes. These were all negative,
+    // which is hyperextension: the arms bent backwards at the elbow.
+    this.armL.elbow.rotation.x = bend + Math.max(0, -swing) * (0.18 + run * 0.2) * move;
+    this.armR.elbow.rotation.x = bend + Math.max(0, swing) * (0.18 + run * 0.2) * move;
+    this.armL.wrist.rotation.x = 0.1 + run * 0.1;
+    this.armR.wrist.rotation.x = 0.1 + run * 0.1;
     this.armL.wrist.rotation.z = 0;
     this.armR.wrist.rotation.z = 0;
 
@@ -793,14 +811,19 @@ export class Character {
     const aPull = smoothstep(0.18, 0.4, a) * (1 - smoothstep(0.42, 0.62, a));
     const aRecover = smoothstep(0.42, 0.62, a) * (1 - smoothstep(0.62, 0.9, a));
 
-    const extend = -1.55 + aCatch * 0.1 + aPull * 0.75 + aRecover * 0.55 - aReach * 0.1;
-    const splay = 0.12 + aCatch * 0.7 + aPull * 0.55 - aRecover * 0.1;
+    // The body is laid prone by the controller, so in body space it is still
+    // standing and its long axis is +Y: reaching past the head means the
+    // shoulders rotate almost the whole way over, not out to the front.
+    const sweep = aCatch * 0.3 + aPull * 1.05 + aRecover * 0.5;
+    const extend = 2.95 - sweep + aReach * 0.08;
+    const splay = 0.1 + aCatch * 0.6 + aPull * 0.5 - aRecover * 0.3;
+    const flex = 0.18 + aPull * 0.95 + aRecover * 1.4;
     this.armL.shoulder.rotation.set(extend, 0, splay);
     this.armR.shoulder.rotation.set(extend, 0, -splay);
-    this.armL.elbow.rotation.x = -(0.12 + aPull * 0.95 + aRecover * 1.15);
-    this.armR.elbow.rotation.x = -(0.12 + aPull * 0.95 + aRecover * 1.15);
-    this.armL.wrist.rotation.set(-0.2 - aPull * 0.3, 0, 0);
-    this.armR.wrist.rotation.set(-0.2 - aPull * 0.3, 0, 0);
+    this.armL.elbow.rotation.x = flex;
+    this.armR.elbow.rotation.x = flex;
+    this.armL.wrist.rotation.set(0.18 + aPull * 0.25, 0, 0);
+    this.armR.wrist.rotation.set(0.18 + aPull * 0.25, 0, 0);
 
     // The body undulates with the stroke and stretches out on the glide.
     this.hips.position.y = 0.92;
@@ -817,12 +840,12 @@ export class Character {
     this.moveBlend = approach(this.moveBlend, 1, 4, dt);
     const t = time * 2.2;
     // Arms up, legs loose — a controlled, weightless fall.
-    this.armL.shoulder.rotation.set(-1.9 + Math.sin(t) * 0.12, 0, 0.55);
-    this.armR.shoulder.rotation.set(-1.9 + Math.sin(t + 1.3) * 0.12, 0, -0.55);
-    this.armL.elbow.rotation.x = -0.35;
-    this.armR.elbow.rotation.x = -0.35;
-    this.armL.wrist.rotation.set(0.2, 0, 0);
-    this.armR.wrist.rotation.set(0.2, 0, 0);
+    this.armL.shoulder.rotation.set(1.9 + Math.sin(t) * 0.12, 0, 0.55);
+    this.armR.shoulder.rotation.set(1.9 + Math.sin(t + 1.3) * 0.12, 0, -0.55);
+    this.armL.elbow.rotation.x = 0.35;
+    this.armR.elbow.rotation.x = 0.35;
+    this.armL.wrist.rotation.set(-0.2, 0, 0);
+    this.armR.wrist.rotation.set(-0.2, 0, 0);
     this.legL.hip.rotation.set(-0.35 + Math.sin(t * 0.8) * 0.1, 0, 0.08);
     this.legR.hip.rotation.set(0.2 + Math.sin(t * 0.8 + 2) * 0.1, 0, -0.08);
     this.legL.knee.rotation.x = -0.7;
@@ -853,12 +876,12 @@ export class Character {
     this.legR.ankle.rotation.set(0.1, 0, 0);
 
     // One hand swept back, one raised in a sword mudra.
-    this.armL.shoulder.rotation.set(0.55 + fast * 0.5 + Math.sin(t * 1.1) * 0.03, 0, 0.5 + fast * 0.35);
-    this.armL.elbow.rotation.x = -0.3;
-    this.armL.wrist.rotation.set(-0.1, 0, 0);
-    this.armR.shoulder.rotation.set(-0.75 - fast * 0.22, 0, -0.3);
-    this.armR.elbow.rotation.x = -0.55;
-    this.armR.wrist.rotation.set(-0.35, 0, 0);
+    this.armL.shoulder.rotation.set(-(0.55 + fast * 0.5) + Math.sin(t * 1.1) * 0.03, 0, 0.5 + fast * 0.35);
+    this.armL.elbow.rotation.x = 0.3;
+    this.armL.wrist.rotation.set(0.1, 0, 0);
+    this.armR.shoulder.rotation.set(0.75 + fast * 0.22, 0, -0.3);
+    this.armR.elbow.rotation.x = 0.55;
+    this.armR.wrist.rotation.set(0.35, 0, 0);
 
     this.hips.position.y = 0.92 + Math.sin(t * 1.6) * 0.015;
     // Lean into the direction of travel, and roll with the turn.
@@ -888,14 +911,18 @@ export class Character {
     const lead = this.armR;   // the sword hand
     const off = this.armL;
 
-    const sx = -2.35 * thrust + 0.55 * coil;
-    this._blend(lead.shoulder, sx, -0.15 * thrust, -0.12 - 0.3 * coil, k);
-    this._blend(lead.elbow, -0.2 - 1.5 * coil, 0, 0, k);
-    this._blend(lead.wrist, -0.1 - 0.4 * coil, 0, 0, k);
+    // The sword arm draws back and across on the coil, then drives the blade
+    // out along the line of travel.
+    // A thrust runs out level along the line of travel, a little above the
+    // horizontal. 2.35 rad put the arm at 135 degrees, pointing at the sky.
+    const sx = 1.78 * thrust - 0.55 * coil;
+    this._blend(lead.shoulder, sx, 0.15 * thrust, -0.12 - 0.3 * coil, k);
+    this._blend(lead.elbow, 0.2 + 1.5 * coil - 0.15 * thrust, 0, 0, k);
+    this._blend(lead.wrist, 0.1 + 0.4 * coil, 0, 0, k);
 
-    this._blend(off.shoulder, 1.05 * thrust - 0.35 * coil, 0.2 * thrust, 0.75 + 0.3 * thrust, k);
-    this._blend(off.elbow, -0.45 - 0.55 * coil, 0, 0, k);
-    this._blend(off.wrist, -0.2, 0, 0, k);
+    this._blend(off.shoulder, -1.05 * thrust + 0.35 * coil, -0.2 * thrust, 0.75 + 0.3 * thrust, k);
+    this._blend(off.elbow, 0.45 + 0.55 * coil, 0, 0, k);
+    this._blend(off.wrist, 0.2, 0, 0, k);
 
     this._blend(this.legL.hip, -0.95 * thrust + 0.75 * coil, 0, 0.1, k);
     this._blend(this.legR.hip, -0.55 * thrust + 0.95 * coil, 0, -0.1, k);
@@ -905,10 +932,13 @@ export class Character {
     this._blend(this.legR.ankle, 0.4 * thrust + 0.25 * coil, 0, 0, k);
 
     // The spine does the work: curl on the coil, stretch on the thrust.
-    this._blend(this.hips, 0.3 * thrust - 0.2 * coil, 0.1 * thrust, 0, k);
-    this._blend(this.spine, 0.14 * thrust - 0.18 * coil, -0.14 * thrust + 0.16 * coil, 0, k);
-    this._blend(this.torso, 0.2 * thrust - 0.26 * coil, -0.18 * thrust + 0.2 * coil, 0, k);
-    this._blend(this.neck, -0.3 * thrust + 0.1 * coil, -0.08 * thrust, 0, k);
+    // Negative is forward in body space, so a lunge drives the trunk
+    // negative; these were positive, which arched the back away from the
+    // blade it was supposed to be behind.
+    this._blend(this.hips, -0.3 * thrust + 0.2 * coil, -0.1 * thrust, 0, k);
+    this._blend(this.spine, -0.14 * thrust + 0.18 * coil, 0.14 * thrust - 0.16 * coil, 0, k);
+    this._blend(this.torso, -0.2 * thrust + 0.26 * coil, 0.18 * thrust - 0.2 * coil, 0, k);
+    this._blend(this.neck, 0.3 * thrust - 0.1 * coil, 0.08 * thrust, 0, k);
     this.hips.position.y = lerp(this.hips.position.y, 0.92 - 0.1 * coil, k);
   }
 

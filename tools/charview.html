@@ -83,6 +83,7 @@ camera.position.set(Math.sin(a) * zoom, 1.25, Math.cos(a) * zoom);
 camera.lookAt(0, 0.95, 0);
 
 const v = new THREE.Vector3();
+const BLADE_Z = new THREE.Vector3(0, 0, 1);
 const euler = new THREE.Euler();
 let clock = 0;
 
@@ -100,7 +101,10 @@ function frame(ms) {
   if (swimming) {
     euler.set(1.3, 0, 0, 'YXZ');
     character.root.quaternion.setFromEuler(euler);
-    character.root.position.set(0, 0.5 * Math.sin(1.3) + 0.5, 0.85 * Math.sin(1.3));
+    // Matches the controller: tipping the body forward about its feet walks
+    // the head out to +Z, so the origin steps back to re-centre it. This is
+    // in root space, which the body group's half turn does not touch.
+    character.root.position.set(0, 0.5 * Math.sin(1.3) + 0.5, -0.85 * Math.sin(1.3));
   } else {
     character.root.quaternion.identity();
     character.root.position.set(0, 0, 0);
@@ -131,8 +135,26 @@ function frame(ms) {
   sword.root.position.copy(v);
   const dir = new THREE.Vector3(-0.38, -0.86, -0.34).normalize();
   sword.root.quaternion.copy(character.root.quaternion).multiply(
-    new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), dir)
+    new THREE.Quaternion().setFromUnitVectors(BLADE_Z, dir)
   );
+
+  // During a dash the blade is drawn into the hand, as the controller does.
+  if (dashT > 0) {
+    const wield =
+      THREE.MathUtils.smoothstep(dashT, 0, 0.24) *
+      (1 - THREE.MathUtils.smoothstep(dashT, 0.62, 1));
+    if (wield > 0.001) {
+      const lunge = new THREE.Vector3(0, 0, 1).applyQuaternion(character.root.quaternion);
+      character.armR.wrist.updateMatrixWorld();
+      v.setFromMatrixPosition(character.armR.wrist.matrixWorld);
+      v.addScaledVector(lunge, 0.19);
+      sword.root.position.lerp(v, wield);
+      sword.root.quaternion.slerp(
+        new THREE.Quaternion().setFromUnitVectors(BLADE_Z, lunge), wield
+      );
+      sword.root.scale.setScalar(THREE.MathUtils.lerp(0.78, 1.18, wield));
+    }
+  }
   sword.update(t, flying ? 1 : 0.1, flying ? speed : 0);
 
   renderer.render(scene, camera);
